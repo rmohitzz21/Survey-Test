@@ -7,6 +7,13 @@ require_auth_json();
 
 $user = current_user();
 
+// ponytail: drop the session file lock before any DB work. PHP holds an exclusive lock on the
+// session file for the whole request, so this poll (15 queries + a presence UPDATE, every few
+// seconds) serialises every other request from the same browser behind it — on shared hosting
+// the queue burns through the per-site process cap and the host answers 500 for everything.
+$csrf = csrf_token();   // must be generated while the session is still open
+session_write_close();
+
 $latestInquiry  = $pdo->query("SELECT MAX(created_at) FROM inquiries")->fetchColumn() ?: '';
 try { $latestStep        = $pdo->query("SELECT MAX(id) FROM inquiry_steps")->fetchColumn() ?: 0; }        catch(Exception $e) { $latestStep = 0; }
 try { $latestStepUpd     = $pdo->query("SELECT MAX(updated_at) FROM inquiry_steps")->fetchColumn() ?: ''; } catch(Exception $e) { $latestStepUpd = ''; }
@@ -73,5 +80,5 @@ json_response(['ok'=>true,'onlineIds'=>$onlineIds,'lastSeen'=>$lastSeen,
     'pendingApprovals'=>$pendingApprovals,'unreadNotifications'=>$unreadNotifications,
     'unreadMessages'=>$unreadMessages,'unreadAnnouncements'=>$unreadAnnouncements,
     'pendingLeaves'=>$pendingLeaves,
-    'csrf'=>csrf_token()
+    'csrf'=>$csrf
 ]);

@@ -72,6 +72,13 @@ try {
         }
     }
 
+    $emailSubject = trim((string)($b['emailSubject'] ?? ''));
+    if ($emailSubject === '') {
+        json_response(['ok'=>false, 'message'=>'Email subject is required.'], 400);
+    }
+    if (mb_strlen($emailSubject) > 255) $emailSubject = mb_substr($emailSubject, 0, 255);
+    $b['emailSubject'] = $emailSubject;
+
     // Validate optional create-time follow-up before inserting the inquiry
     $wantFollowUp = !empty($b['scheduleFollowUp']);
     $fuNote = trim((string)($b['followUpNote'] ?? ''));

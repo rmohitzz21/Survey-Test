@@ -88,6 +88,43 @@ if ($action === 'add') {
     }
 }
 
+// Remove a custom category from the shared catalog (Admin+). Built-ins stay.
+// Existing inquiries keep their stored project_category text; only the dropdown entry goes away.
+if ($action === 'remove' || $action === 'delete') {
+    if (!is_admin()) json_response(['ok'=>false, 'message'=>'Only Admin can remove project categories.'], 403);
+
+    $id = (int)($b['id'] ?? 0);
+    $name = trim((string)($b['name'] ?? ''));
+
+    $row = null;
+    if ($id > 0) {
+        $st = $pdo->prepare("SELECT id, name, is_default FROM project_categories WHERE id=?");
+        $st->execute([$id]);
+        $row = $st->fetch() ?: null;
+    } elseif ($name !== '') {
+        $st = $pdo->prepare("SELECT id, name, is_default FROM project_categories WHERE LOWER(TRIM(name))=LOWER(TRIM(?))");
+        $st->execute([$name]);
+        $row = $st->fetch() ?: null;
+    } else {
+        json_response(['ok'=>false, 'message'=>'Select a category to remove.'], 400);
+    }
+
+    if (!$row) json_response(['ok'=>false, 'message'=>'Category not found.'], 404);
+    if ((int)($row['is_default'] ?? 0) === 1) {
+        json_response(['ok'=>false, 'message'=>'Built-in categories (Online / Offline) cannot be removed.'], 400);
+    }
+
+    $pdo->prepare("DELETE FROM project_categories WHERE id=? AND is_default=0")->execute([(int)$row['id']]);
+    $list = $pdo->query("SELECT id, name, is_default, created_by, created_at
+        FROM project_categories ORDER BY is_default DESC, name ASC")->fetchAll();
+    json_response([
+        'ok' => true,
+        'message' => 'Removed “'.$row['name'].'”.',
+        'removed' => ['id' => (int)$row['id'], 'name' => $row['name']],
+        'data' => $list,
+    ]);
+}
+
 json_response(['ok'=>false, 'message'=>'Unknown action'], 400);
 } catch (Exception $e) {
     json_response(['ok'=>false, 'message'=>'Server error: '.$e->getMessage()], 500);

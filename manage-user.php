@@ -140,6 +140,7 @@ $csrf     = csrf_token();
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
 <title>Manage User — Survey Pacific</title>
+<link rel="stylesheet" href="assets/css/responsive.css?v=1">
 <style>
   *{box-sizing:border-box;margin:0;padding:0}
   body{font-family:-apple-system,BlinkMacSystemFont,'Segoe UI',sans-serif;background:#F4F6F8;color:#172B3A;padding:2rem 1rem}
@@ -179,7 +180,8 @@ $csrf     = csrf_token();
     <div class="header">
       <h1>Manage User</h1>
       <p>Survey Pacific — Admin Tool ·
-         <a href="admin/" style="color:#B2DDFF">Inquiry tools</a> ·
+         <a href="admin/" style="color:#B2DDFF">Real-time Dashboard</a> ·
+         <a href="admin/?panel=role" style="color:#B2DDFF">Manage Role</a> ·
          <a href="index.php" style="color:#B2DDFF">App</a></p>
     </div>
     <div class="body">

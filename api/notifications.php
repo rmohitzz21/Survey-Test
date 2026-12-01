@@ -9,6 +9,7 @@ $user   = current_user();
 $method = $_SERVER['REQUEST_METHOD'];
 
 if ($method === 'GET') {
+    session_write_close();   // read-only: don't hold the session lock while querying
     json_response(['ok'=>true, 'data'=>load_notifications($pdo, $user['id'])]);
 }
 

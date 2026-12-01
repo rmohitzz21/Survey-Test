@@ -102,7 +102,10 @@ body.sp-drawer-open { touch-action: none; }
     text-overflow: ellipsis;
     white-space: nowrap;
   }
-  .sp-cta { min-height: 34px; min-width: 34px; justify-content: center; }
+  /* 44px is the Apple/WCAG tap floor. These collapse to icon-only on mobile
+     (.sp-cta-label hides below), so they need the width as much as the height
+     — and the 56px topbar clears both. */
+  .sp-cta { min-height: 44px; min-width: 44px; justify-content: center; }
   .sp-cta-label { display: none; }
   .sp-topbar-actions .border { display: none; }
 
@@ -122,6 +125,11 @@ body.sp-drawer-open { touch-action: none; }
     gap: 8px !important;
   }
   .sp-filter-bar > * { flex: 1 1 calc(50% - 4px); min-width: 140px; }
+  /* A bare <select> sizes to its longest option, so "Project Categories" grew to
+     186px inside a 162px wrapper and hung outside the filter card. Fill the
+     wrapper instead and let the label truncate. */
+  .sp-filter-bar > .relative { min-width: 0; }
+  .sp-filter-bar select { width: 100%; min-width: 0; text-overflow: ellipsis; }
   .sp-filter-bar .sp-filter-search { flex: 1 1 100%; min-width: 100% !important; }
   .sp-note-search { width: 100%; }
   .sp-filter-bar .sp-filter-divider { display: none !important; }
@@ -178,6 +186,41 @@ body.sp-drawer-open { touch-action: none; }
     width: 50% !important;
   }
   .inq-cell-req, .inq-cell-actions { flex: 1 1 100% !important; width: 100% !important; }
+
+  /* ── Compact list: one inquiry ≈ 150px instead of 455px, so ~5 fit on a phone
+     screen instead of 1.7. Only the four fields you scan by stay visible; the
+     other six ride along in the tap-to-expand panel that already existed.
+     Collapsed:  [# ID ............ STATUS]
+                 [CLIENT      |      DUE  ]
+                 [            Summary     ]
+     Flex `order` does the rearranging, so the DOM order still matches the
+     desktop column order and nothing had to move. */
+  .inq-cell             { order: 3 !important; }
+  .inq-cell-num         { order: 0 !important; }
+  .inq-cell-id          { order: 1 !important; }
+  .inq-cell-status      { order: 2 !important; }
+  .inq-cell-actions     { order: 4 !important; }
+
+  /* Status joins the ID on the top line, pushed to the right edge. */
+  .inq-cell-status {
+    flex: 0 0 auto !important;
+    width: auto !important;
+    margin-left: auto !important;
+    border-bottom: none !important;
+    align-items: flex-end !important;
+    text-align: right;
+  }
+
+  /* The six detail fields are hidden until the row is opened. */
+  .inq-cell-more { display: none !important; }
+  .inq-open .inq-cell-more { display: flex !important; }
+
+  /* Tighten the collapsed row; the expanded panel keeps its own spacing. */
+  .inq-card:not(.inq-open) .inq-cell { padding: 7px 12px !important; }
+  .inq-card:not(.inq-open) .inq-cell-actions {
+    padding-top: 4px !important;
+    padding-bottom: 8px !important;
+  }
   .inq-cell-actions {
     justify-content: flex-end !important;
     border-bottom: none !important;
@@ -310,10 +353,15 @@ body.sp-drawer-open { touch-action: none; }
 @media (max-width: 380px) {
   .sp-stat-grid { grid-template-columns: 1fr !important; }
   .sp-filter-bar > * { flex: 1 1 100%; min-width: 100%; }
-  .inq-cell { width: 100% !important; flex: 1 1 100% !important; }
-  .inq-cell-num, .inq-cell-id {
+  /* Only the expanded card stacks one field per line — at this width two
+     columns of detail are unreadable. The collapsed compact row deliberately
+     inherits the ≤767px layout untouched; giving it its own width rule here
+     outranked the num/id/status overrides above and cost it an extra row. */
+  .inq-open .inq-cell { width: 100% !important; flex: 1 1 100% !important; }
+  .inq-open .inq-cell-num,
+  .inq-open .inq-cell-id {
     width: auto !important;
     flex: 1 1 auto !important;
   }
-  .inq-cell-num { flex: 0 0 auto !important; }
+  .inq-open .inq-cell-num { flex: 0 0 auto !important; }
 }

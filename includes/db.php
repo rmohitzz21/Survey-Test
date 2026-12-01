@@ -18,6 +18,90 @@ if (!function_exists('sp_db_fail_config')) {
     }
 }
 
+// ── Last-resort crash reporting ──────────────────────────────────────────────
+// Live runs with display_errors off (set further down), so an uncaught throwable
+// or a fatal sent zero bytes and LiteSpeed answered with its own blank spinner
+// page — the message was only ever visible in the hosting panel. Log it here
+// instead, keyed by a short reference the response hands back, so "it broke at
+// 12:04" maps to one line in storage/logs/php-error.log.
+if (!function_exists('sp_log_crash')) {
+
+    /** Writable crash-log path, or null when storage/ is read-only on this deploy. */
+    function sp_crash_log_path(): ?string {
+        $dir = dirname(__DIR__) . '/storage/logs';
+        if (!is_dir($dir)) @mkdir($dir, 0700, true);
+        if (!is_dir($dir) || !is_writable($dir)) return null;
+        // The directory sits under the docroot, so refuse web access to the log
+        // itself — .htaccess already blocks ^storage/ but only via mod_rewrite.
+        if (!file_exists($dir . '/.htaccess')) {
+            @file_put_contents(
+                $dir . '/.htaccess',
+                "Require all denied
+<IfModule !mod_authz_core.c>
+Deny from all
+</IfModule>
+"
+            );
+        }
+        return $dir . '/php-error.log';
+    }
+
+    /** Record one crash. Returns the reference shown to the caller. */
+    function sp_log_crash(string $detail): string {
+        try { $ref = bin2hex(random_bytes(4)); } catch (Throwable $e) { $ref = (string) mt_rand(10000000, 99999999); }
+        $line = sprintf(
+            "[%s] ref=%s %s %s :: %s
+",
+            date('Y-m-d H:i:s'),
+            $ref,
+            $_SERVER['REQUEST_METHOD'] ?? 'CLI',
+            $_SERVER['REQUEST_URI'] ?? ($_SERVER['argv'][0] ?? '-'),
+            $detail
+        );
+        error_log(rtrim($line));                       // host error log, as before
+        $path = sp_crash_log_path();
+        if ($path !== null) @file_put_contents($path, $line, FILE_APPEND | LOCK_EX);
+        return $ref;
+    }
+
+    /**
+     * Log, then answer in the shape the caller expects. Never echoes $detail on
+     * UAT/production: file paths and SQL in a 500 body are a disclosure, and the
+     * reference is enough to find the full line in the log.
+     */
+    function sp_report_crash(string $detail): void {
+        $ref = sp_log_crash($detail);
+
+        if (PHP_SAPI === 'cli' || PHP_SAPI === 'phpdbg') {
+            fwrite(STDERR, $detail . PHP_EOL);
+            return;
+        }
+        // A page that already started rendering can't be turned into a 500 — the
+        // log line is all we get, and that is the whole point of this block.
+        if (headers_sent()) return;
+
+        http_response_code(500);
+        header('Content-Type: application/json');
+        $out = ['ok' => false, 'message' => 'Server error (ref ' . $ref . '). Please try again.', 'ref' => $ref];
+        if (strtolower(trim((string) (sp_env('SP_APP_ENV') ?? ''))) === 'local') {
+            $out['detail'] = $detail;                  // XAMPP keeps showing what XAMPP always showed
+        }
+        echo json_encode($out);
+    }
+
+    set_exception_handler(static function (Throwable $e): void {
+        sp_report_crash(get_class($e) . ': ' . $e->getMessage() . ' in ' . $e->getFile() . ':' . $e->getLine());
+    });
+
+    register_shutdown_function(static function (): void {
+        $e = error_get_last();
+        if ($e === null) return;
+        $fatal = [E_ERROR, E_PARSE, E_CORE_ERROR, E_CORE_WARNING, E_COMPILE_ERROR, E_USER_ERROR];
+        if (!in_array($e['type'], $fatal, true)) return;
+        sp_report_crash('Fatal: ' . $e['message'] . ' in ' . $e['file'] . ':' . $e['line']);
+    });
+}
+
 // Environment comes only from trusted process/.env config (SP_APP_ENV).
 // Never infer from HTTP_HOST, SERVER_NAME, or REMOTE_ADDR.
 // Supported: local | uat | production — missing/unknown always fail closed.

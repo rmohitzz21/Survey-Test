@@ -1,6 +1,7 @@
 <?php
 require_once '../includes/auth.php';
 require_once '../includes/db.php';
+require_once '../includes/functions.php';
 sp_session_start();
 require_auth_json();
 
@@ -78,6 +79,40 @@ if ($method === 'POST') {
         $pdo->prepare("INSERT INTO accounts (name,email,password_hash,role,status,requested_at) VALUES (?,?,?,?,'approved',CURDATE())")
             ->execute([trim($b['name']??''),$email,$hash,$b['role']??'Member']);
         json_response(['ok'=>true,'message'=>trim($b['name']??'').' added successfully.','data'=>accounts_list($pdo)]);
+    }
+    // ─── View grants map (who can view whose data) ───────────────────────────
+    if ($action === 'view_grants_map') {
+        json_response(['ok'=>true, 'data'=>load_view_grants_map($pdo)]);
+    }
+    // ─── Save view grants for one viewer (Admin+) ────────────────────────────
+    if ($action === 'save_view_grants') {
+        $viewer = trim((string)($b['viewer'] ?? ''));
+        $subjects = $b['subjects'] ?? [];
+        if ($viewer === '') json_response(['ok'=>false,'message'=>'Select a viewer user.'], 400);
+        if (!is_array($subjects)) json_response(['ok'=>false,'message'=>'Invalid subjects list.'], 400);
+
+        $approved = $pdo->query(
+            "SELECT name FROM accounts WHERE status='approved' AND role<>'Client' ORDER BY name"
+        )->fetchAll(PDO::FETCH_COLUMN);
+        $approvedMap = array_fill_keys($approved, true);
+        if (!isset($approvedMap[$viewer])) {
+            json_response(['ok'=>false,'message'=>'Viewer must be an approved staff account.'], 400);
+        }
+        $clean = [];
+        foreach ($subjects as $s) {
+            $s = trim((string)$s);
+            if ($s !== '' && isset($approvedMap[$s]) && strcasecmp($s, $viewer) !== 0) $clean[] = $s;
+        }
+        try {
+            save_view_grants($pdo, $viewer, $clean, (string)(current_user()['name'] ?? ''));
+        } catch (Throwable $e) {
+            json_response(['ok'=>false,'message'=>'Could not save view access: '.$e->getMessage()], 500);
+        }
+        json_response([
+            'ok' => true,
+            'message' => $viewer.' can now view '.count($clean).' user(s).',
+            'data' => load_view_grants_map($pdo),
+        ]);
     }
 }
 

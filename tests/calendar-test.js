@@ -399,4 +399,25 @@ const leave = sep.find(c => c.key === '2026-09-22');
 assert.ok(leave && leave.holiday && leave.holiday.title === 'Company leave', 'yearly leave day carries holiday meta');
 assert.strictEqual(sep.find(c => c.key === '2026-09-14').holiday, null, 'ordinary weekday has no holiday');
 
+// ── Manage Role: grant holder can pick a subject with zero inquiries ──
+Object.defineProperty(app, 'calUserOptions', {
+  configurable: true,
+  get() { return ['HR User', 'Asha', 'Ravi']; }, // Ravi has no inquiries
+});
+app.isAdmin = false;
+app.currentUser = 'HR User';
+app.visibleInquiries = [
+  { id:'1', created_by:'Asha', current_owner:'Asha', created_at:'2026-09-10 09:00:00', date:'10 Sep 2026', steps:[] },
+  { id:'2', created_by:'HR User', current_owner:'HR User', created_at:'2026-09-11 09:00:00', date:'11 Sep 2026', steps:[] },
+];
+app.rmFollowUps = [];
+app.calMonth = '2026-09';
+app.calUser = 'Ravi';
+assert.deepStrictEqual(app.calSrcInquiries, [], 'granted user with no inquiries → empty calendar, still selectable');
+app.calUser = 'Asha';
+assert.strictEqual(app.calSrcInquiries.length, 1, 'granted user with inquiries → filtered calendar');
+assert.strictEqual(app.calSrcInquiries[0].id, '1');
+app.calUser = 'SomeoneElse';
+assert.ok(app.calSrcInquiries.every(i => i.created_by === 'HR User'), 'unknown calUser falls back to self for non-admin');
+
 console.log('ok');

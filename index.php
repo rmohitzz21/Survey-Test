@@ -10,6 +10,8 @@ $user      = current_user();
 $inquiries = load_inquiries($pdo, $user);
 $accounts  = load_accounts($pdo);
 $nextId    = next_inquiry_id($pdo);
+$viewGrantSubjects = is_admin() ? [] : view_grant_subjects($pdo, (string)($user['name'] ?? ''));
+$canFilterEmployees = is_admin() || count($viewGrantSubjects) > 0;
 
 // Today's and overdue follow-ups for dashboard widget  only assigned to current user
 $_fuToday = date('Y-m-d');
@@ -18,14 +20,16 @@ $_fuStmt->execute([$_fuToday, $user['name']]);
 $todayFollowUps = $_fuStmt->fetchAll();
 
 // All follow-ups for Reminders view. Admins also get everyone else's so the calendar's
-// user picker works; the Reminders view narrows back to its own rows client-side.
+// user picker works; view-grant holders get their subjects too.
 $_rmSql = "SELECT f.*,i.client,i.company FROM follow_ups f JOIN inquiries i ON i.id=f.inquiry_id";
 $_rmOrd = " ORDER BY f.completed ASC,f.follow_up_date ASC,f.follow_up_time ASC";
 if (is_admin()) {
     $allFollowUps = $pdo->query($_rmSql.$_rmOrd)->fetchAll();
 } else {
-    $_rmStmt = $pdo->prepare($_rmSql." WHERE f.assigned_to=? OR f.created_by=?".$_rmOrd);
-    $_rmStmt->execute([$user['name'], $user['name']]);
+    $_rmNames = array_values(array_unique(array_merge([(string)$user['name']], $viewGrantSubjects)));
+    $_rmPh = implode(',', array_fill(0, count($_rmNames), '?'));
+    $_rmStmt = $pdo->prepare($_rmSql." WHERE f.assigned_to IN ($_rmPh) OR f.created_by IN ($_rmPh)".$_rmOrd);
+    $_rmStmt->execute(array_merge($_rmNames, $_rmNames));
     $allFollowUps = $_rmStmt->fetchAll();
 }
 foreach ($allFollowUps as &$_rfu) { $_rfu['completed'] = (int)$_rfu['completed']; } unset($_rfu);
@@ -37,15 +41,20 @@ try {
     $myWarnings = (int)$_wStmt->fetchColumn();
 } catch (Exception $e) { $myWarnings = 0; } // warnings table not yet migrated
 
-// Client-name autocomplete: admins see all; members only names from inquiries they can access
+// Client-name autocomplete: admins see all; others see clients from inquiries they can access (incl. grants)
 if (is_admin()) {
     $_allClientNames = $pdo->query("SELECT DISTINCT client FROM inquiries WHERE client!='' ORDER BY client")->fetchAll(PDO::FETCH_COLUMN);
 } else {
+    $_cnNames = array_values(array_unique(array_merge([(string)$user['name']], $viewGrantSubjects)));
+    $_cnPh = implode(',', array_fill(0, count($_cnNames), '?'));
     $_cn = $pdo->prepare("SELECT DISTINCT i.client FROM inquiries i
         LEFT JOIN inquiry_steps s ON s.inquiry_id=i.id
-        WHERE i.client!='' AND (i.created_by=? OR i.current_owner=? OR s.assigned_to=? OR s.assigned_by=?)
+        WHERE i.client!='' AND (
+            i.created_by IN ($_cnPh) OR i.current_owner IN ($_cnPh)
+            OR s.assigned_to IN ($_cnPh) OR s.assigned_by IN ($_cnPh)
+        )
         ORDER BY i.client");
-    $_cn->execute([$user['name'], $user['name'], $user['name'], $user['name']]);
+    $_cn->execute(array_merge($_cnNames, $_cnNames, $_cnNames, $_cnNames));
     $_allClientNames = $_cn->fetchAll(PDO::FETCH_COLUMN);
 }
 
@@ -66,9 +75,10 @@ $stepStatuses = ['New','Pending','In Progress','Client/Team Se Reply Pending','C
 <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800;900&display=swap">
 <link rel="stylesheet" href="assets/app.css">
 <link rel="stylesheet" href="assets/dark-mode.css?v=3">
-<link rel="stylesheet" href="assets/mobile-polish.css?v=10">
+<link rel="stylesheet" href="assets/mobile-polish.css?v=14">
 <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/flatpickr@4.6.13/dist/flatpickr.min.css">
 <link rel="stylesheet" href="assets/css/portal.css?v=1">
+<link rel="stylesheet" href="assets/css/responsive.css?v=1">
 <script src="https://cdn.jsdelivr.net/npm/flatpickr@4.6.13/dist/flatpickr.min.js" defer></script>
 <script src="https://cdn.jsdelivr.net/npm/dompurify@3.2.3/dist/purify.min.js" defer></script>
 <script src="assets/vendor/chart.umd.min.js?v=1"></script>
@@ -378,7 +388,7 @@ $stepStatuses = ['New','Pending','In Progress','Client/Team Se Reply Pending','C
                 <div class="w-px self-stretch bg-[#E4E7EC] shrink-0"></div>
                 <div class="flex-1 min-w-0">
                   <div class="flex items-center gap-2 flex-wrap">
-                    <span class="text-[12px] font-extrabold text-[#1268F3]" x-text="fu.inquiry_id"></span>
+                    <span class="text-[12px] font-extrabold text-[#1268F3]" :title="fu.inquiry_id" x-text="shortInqId(fu.inquiry_id)"></span>
                     <span class="text-[12px] font-bold text-[#172B3A] truncate" x-text="fu.client"></span>
                   </div>
                   <div class="text-[11px] text-[#344054] mt-0.5" x-text="fu.note"></div>
@@ -445,23 +455,23 @@ $stepStatuses = ['New','Pending','In Progress','Client/Team Se Reply Pending','C
       <!-- Stats bar (4 tiles clickable filters) -->
       <div class="sp-stat-wrap overflow-x-auto">
       <div class="sp-stat-grid">
-        <button type="button" @click="statFilter=''" class="stat-tile bg-white rounded-[10px] border border-[#E4E7EC] text-left w-full cursor-pointer"
-          :style="statFilter==='' ? 'border-color:transparent;box-shadow:0 0 0 2px #667085' : 'box-shadow:0 1px 4px rgba(7,29,43,0.04)'">
+        <button type="button" @click="statFilter=''" class="stat-tile bg-white rounded-[10px] border border-[#E4E7EC] text-left w-full cursor-pointer focus:outline-none"
+          :style="statFilter==='' ? 'border-color:#667085;box-shadow:inset 0 0 0 1px #667085' : 'box-shadow:0 1px 4px rgba(7,29,43,0.04)'">
           <div class="flex items-center gap-1.5"><div class="w-1.5 h-1.5 rounded-full bg-[#667085]"></div><div class="text-[10px] font-bold uppercase tracking-[0.04em] text-[#667085]">Total Inquiries</div></div>
           <div class="stat-num" x-text="stats.total"></div>
         </button>
-        <button type="button" @click="statFilter = statFilter==='inProgress' ? '' : 'inProgress'" class="stat-tile bg-white rounded-[10px] border border-[#E4E7EC] text-left w-full cursor-pointer"
-          :style="statFilter==='inProgress' ? 'border-color:transparent;box-shadow:0 0 0 2px #1268F3' : 'box-shadow:0 1px 4px rgba(7,29,43,0.04)'">
+        <button type="button" @click="statFilter = statFilter==='inProgress' ? '' : 'inProgress'" class="stat-tile bg-white rounded-[10px] border border-[#E4E7EC] text-left w-full cursor-pointer focus:outline-none"
+          :style="statFilter==='inProgress' ? 'border-color:#1268F3;box-shadow:inset 0 0 0 1px #1268F3' : 'box-shadow:0 1px 4px rgba(7,29,43,0.04)'">
           <div class="flex items-center gap-1.5"><div class="w-1.5 h-1.5 rounded-full bg-[#1268F3]"></div><div class="text-[10px] font-bold uppercase tracking-[0.04em] text-[#667085]">In Progress</div></div>
           <div class="stat-num" x-text="stats.inProgress"></div>
         </button>
-        <button type="button" @click="statFilter = statFilter==='done' ? '' : 'done'" class="stat-tile bg-white rounded-[10px] border border-[#E4E7EC] text-left w-full cursor-pointer"
-          :style="statFilter==='done' ? 'border-color:transparent;box-shadow:0 0 0 2px #16803C' : 'box-shadow:0 1px 4px rgba(7,29,43,0.04)'">
+        <button type="button" @click="statFilter = statFilter==='done' ? '' : 'done'" class="stat-tile bg-white rounded-[10px] border border-[#E4E7EC] text-left w-full cursor-pointer focus:outline-none"
+          :style="statFilter==='done' ? 'border-color:#16803C;box-shadow:inset 0 0 0 1px #16803C' : 'box-shadow:0 1px 4px rgba(7,29,43,0.04)'">
           <div class="flex items-center gap-1.5"><div class="w-1.5 h-1.5 rounded-full bg-[#16803C]"></div><div class="text-[10px] font-bold uppercase tracking-[0.04em] text-[#667085]">Closed</div></div>
           <div class="stat-num" x-text="stats.done"></div>
         </button>
-        <button type="button" @click="statFilter = statFilter==='overdue' ? '' : 'overdue'" class="stat-tile bg-white rounded-[10px] border border-[#E4E7EC] text-left w-full cursor-pointer"
-          :style="statFilter==='overdue' ? 'border-color:transparent;box-shadow:0 0 0 2px #B42318' : (stats.overdue>0 ? 'box-shadow:0 1px 4px rgba(7,29,43,0.04);border-color:'+(darkMode?'#5C2323':'#FECDCA') : 'box-shadow:0 1px 4px rgba(7,29,43,0.04)')">
+        <button type="button" @click="statFilter = statFilter==='overdue' ? '' : 'overdue'" class="stat-tile bg-white rounded-[10px] border border-[#E4E7EC] text-left w-full cursor-pointer focus:outline-none"
+          :style="statFilter==='overdue' ? 'border-color:#B42318;box-shadow:inset 0 0 0 1px #B42318' : (stats.overdue>0 ? 'box-shadow:0 1px 4px rgba(7,29,43,0.04);border-color:'+(darkMode?'#5C2323':'#FECDCA') : 'box-shadow:0 1px 4px rgba(7,29,43,0.04)')">
           <div class="flex items-center gap-1.5"><div class="w-1.5 h-1.5 rounded-full bg-[#B42318]"></div><div class="text-[10px] font-bold uppercase tracking-[0.04em] text-[#667085]">Overdue</div></div>
           <div class="stat-num" :style="stats.overdue>0?'color:#B42318':''" x-text="stats.overdue"></div>
         </button>
@@ -474,17 +484,17 @@ $stepStatuses = ['New','Pending','In Progress','Client/Team Se Reply Pending','C
         <!-- Search -->
         <div class="sp-filter-search flex items-center gap-2 border border-[#E4E7EC] rounded-[8px] px-2.5 flex-1 min-w-[180px]" style="height:38px">
           <svg class="w-3 h-3 text-[#667085] shrink-0"><use href="#icon-search"/></svg>
-          <input x-model="search" placeholder="Search ID, client, requirement, person, date…" title="Searches every field on the inquiry and its tasks. Multiple words must all match." class="flex-1 text-[12px] text-[#172B3A] placeholder:text-[#667085] bg-transparent focus:outline-none" />
+          <input x-model="search" placeholder="Search ID, client, email subject, person, date…" title="Searches every field on the inquiry and its tasks. Multiple words must all match." class="flex-1 text-[12px] text-[#172B3A] placeholder:text-[#667085] bg-transparent focus:outline-none" />
           <button x-show="search" @click="search=''" class="text-[#667085]">✕</button>
         </div>
         <button @click="dateFilter = dateFilter==='today' ? '' : 'today'" class="text-[11px] font-bold px-3 rounded-[8px] transition-colors shrink-0" :class="dateFilter==='today'?'bg-[#1268F3] text-white':'bg-[#F2F4F7] text-[#344054] hover:bg-[#E4E7EC]'" style="height:38px">Today</button>
-        <!-- Employee filter (admin only) -->
-        <?php if (is_admin()): ?>
+        <!-- Employee filter (admin = all users; view-grant holders = granted subjects) -->
+        <?php if ($canFilterEmployees): ?>
         <div class="relative">
           <select x-model="employee" class="text-[12px] font-semibold text-[#344054] border border-[#E4E7EC] rounded-[8px] pl-3 pr-7 bg-white focus:outline-none cursor-pointer" style="height:38px;min-width:140px">
             <option value="">All Users</option>
-            <template x-for="a in accounts.filter(a=>a.status==='approved')" :key="a.id">
-              <option :value="a.name" x-text="a.name"></option>
+            <template x-for="name in employeeFilterNames" :key="name">
+              <option :value="name" x-text="name"></option>
             </template>
           </select>
           <svg class="w-3 h-3 absolute right-2 top-1/2 -translate-y-1/2 text-[#667085] pointer-events-none"><use href="#icon-chevron-down"/></svg>
@@ -545,7 +555,7 @@ $stepStatuses = ['New','Pending','In Progress','Client/Team Se Reply Pending','C
               <div class="inq-cell text-[10px] font-bold uppercase tracking-[0.06em] text-[#667085]" style="width:92px">Created</div>
               <div class="inq-cell text-[10px] font-bold uppercase tracking-[0.06em] text-[#667085]" style="width:118px">Client</div>
               <div class="inq-cell text-[10px] font-bold uppercase tracking-[0.06em] text-[#667085]" style="width:100px">Company</div>
-              <div class="inq-cell text-[10px] font-bold uppercase tracking-[0.06em] text-[#667085]" style="flex:1;min-width:80px">Requirement</div>
+              <div class="inq-cell text-[10px] font-bold uppercase tracking-[0.06em] text-[#667085]" style="flex:1;min-width:80px">Email Subject</div>
               <div class="inq-cell text-[10px] font-bold uppercase tracking-[0.06em] text-[#667085]" style="width:104px">Created By</div>
               <div class="inq-cell text-[10px] font-bold uppercase tracking-[0.06em] text-[#667085]" style="width:104px">Currently With</div>
               <div class="inq-cell text-[10px] font-bold uppercase tracking-[0.06em] text-[#667085]" style="width:110px">Due</div>
@@ -556,6 +566,7 @@ $stepStatuses = ['New','Pending','In Progress','Client/Team Se Reply Pending','C
           <template x-for="(inq, i) in pagedInqs" :key="inq.id">
             <div :data-inq="inq.id"
                  class="inq-card transition-colors"
+                 :class="{ 'inq-open': inq._open }"
                  :style="inqRowStyle(inq, i)">
 
                 <!-- Horizontal row -->
@@ -566,13 +577,13 @@ $stepStatuses = ['New','Pending','In Progress','Client/Team Se Reply Pending','C
                          :class="isOverdue(inq) ? 'bg-[#EEF4FF] text-[#B42318]' : 'bg-[#EEF4FF] text-[#175CD3]'"
                          x-text="_inqPage*15+i+1"></div>
                   </div>
-                  <!-- Inquiry ID -->
+                  <!-- Inquiry ID (last 4 digits) -->
                   <div class="inq-cell inq-cell-id" style="width:86px">
                     <div class="inq-card-label text-[10px] font-bold uppercase tracking-[0.04em] text-[#667085] mb-0.5">Inquiry ID</div>
-                    <div class="inq-ellipsis text-[11px] font-bold text-[#071D2B]" style="white-space:nowrap;overflow:hidden;text-overflow:ellipsis" x-text="inq.id"></div>
+                    <div class="inq-ellipsis text-[11px] font-bold text-[#071D2B]" style="white-space:nowrap;overflow:hidden;text-overflow:ellipsis" :title="inq.id" x-text="shortInqId(inq.id)"></div>
                   </div>
                   <!-- Created: date + time when inquiry was generated -->
-                  <div class="inq-cell" style="width:92px">
+                  <div class="inq-cell inq-cell-more" style="width:92px">
                     <div class="inq-card-label text-[10px] font-bold uppercase tracking-[0.04em] text-[#667085] mb-0.5">Created</div>
                     <div class="text-[11px] font-semibold text-[#344054] leading-tight" x-text="inqCreatedDate(inq)"></div>
                     <div x-show="inqCreatedTime(inq)" class="text-[10px] text-[#667085] mt-0.5 tabular-nums" x-text="inqCreatedTime(inq)"></div>
@@ -581,14 +592,16 @@ $stepStatuses = ['New','Pending','In Progress','Client/Team Se Reply Pending','C
                   <div class="inq-cell" style="width:118px">
                     <div class="inq-card-label text-[10px] font-bold uppercase tracking-[0.04em] text-[#667085] mb-0.5">Client</div>
                     <div class="text-[11px] font-bold text-[#172B3A]" style="white-space:nowrap;overflow:hidden;text-overflow:ellipsis" x-text="inq.client"></div>
-                    <span class="inline-flex mt-0.5 text-[9px] font-extrabold px-1.5 py-0.5 rounded-full truncate"
+                    <!-- self-start: the cell is a flex column, so without it the pill
+                         stretches to the full cell width and reads as a green bar. -->
+                    <span class="inline-flex self-start mt-0.5 text-[9px] font-extrabold px-1.5 py-0.5 rounded-full truncate"
                           style="max-width:100%"
                           :class="inq.is_new ? 'bg-[#FFFAEB] text-[#B54708]' : 'bg-[#ECFDF3] text-[#16803C]'"
                           :title="inq.client_type || 'New'"
                           x-text="inq.client_type || 'New'"></span>
                   </div>
                   <!-- Company -->
-                  <div class="inq-cell" style="width:100px">
+                  <div class="inq-cell inq-cell-more" style="width:100px">
                     <div class="inq-card-label text-[10px] font-bold uppercase tracking-[0.04em] text-[#667085] mb-0.5">Company</div>
                     <div class="text-[11px] text-[#344054]" style="white-space:nowrap;overflow:hidden;text-overflow:ellipsis;display:flex;align-items:center;gap:3px">
                       <svg class="w-2.5 h-2.5 shrink-0 text-[#98A2B3]"><use href="#icon-building2"/></svg>
@@ -599,20 +612,20 @@ $stepStatuses = ['New','Pending','In Progress','Client/Team Se Reply Pending','C
                           :title="inq.project_category"
                           x-text="inq.project_category"></span>
                   </div>
-                  <!-- Requirement (popup on hover) -->
-                  <div class="inq-cell inq-cell-req" style="flex:1;min-width:80px"
-                       @mouseenter="showReqPopup($event, inq.requirement)"
+                  <!-- Email Subject (popup on hover) -->
+                  <div class="inq-cell inq-cell-req inq-cell-more" style="flex:1;min-width:80px"
+                       @mouseenter="showReqPopup($event, inq.email_subject || '', 'Email Subject')"
                        @mouseleave="hideReqPopup()">
-                    <div class="inq-card-label text-[10px] font-bold uppercase tracking-[0.04em] text-[#667085] mb-0.5">Requirement</div>
-                    <div class="inq-ellipsis text-[11px] text-[#667085]" style="overflow:hidden;text-overflow:ellipsis;white-space:nowrap" x-text="stripHtml(inq.requirement)"></div>
+                    <div class="inq-card-label text-[10px] font-bold uppercase tracking-[0.04em] text-[#667085] mb-0.5">Email Subject</div>
+                    <div class="inq-ellipsis text-[11px] text-[#667085]" style="overflow:hidden;text-overflow:ellipsis;white-space:nowrap" x-text="inq.email_subject || '—'"></div>
                   </div>
                   <!-- Created By -->
-                  <div class="inq-cell" style="width:104px">
+                  <div class="inq-cell inq-cell-more" style="width:104px">
                     <div class="inq-card-label text-[10px] font-bold uppercase tracking-[0.04em] text-[#667085] mb-0.5">Created By</div>
                     <div class="inq-name text-[11px] font-bold text-[#172B3A]" x-text="inq.created_by"></div>
                   </div>
                   <!-- Currently With -->
-                  <div class="inq-cell" style="width:104px">
+                  <div class="inq-cell inq-cell-more" style="width:104px">
                     <div class="inq-card-label text-[10px] font-bold uppercase tracking-[0.04em] text-[#667085] mb-0.5">Currently With</div>
                     <div class="inq-name text-[11px] font-bold text-[#172B3A]" x-text="inq.current_owner"></div>
                   </div>
@@ -623,7 +636,7 @@ $stepStatuses = ['New','Pending','In Progress','Client/Team Se Reply Pending','C
                     <div x-show="dueTimeOnly(inq)" class="text-[10px] mt-0.5 tabular-nums" :class="isOverdue(inq)?'text-[#B42318] font-bold':'text-[#667085]'" x-text="dueTimeOnly(inq)"></div>
                   </div>
                   <!-- Ownership status -->
-                  <div class="inq-cell" style="width:78px">
+                  <div class="inq-cell inq-cell-more" style="width:78px">
                     <div class="inq-card-label text-[10px] font-bold uppercase tracking-[0.04em] text-[#667085] mb-0.5">Ownership</div>
                     <span class="inline-flex items-center rounded-full font-extrabold whitespace-nowrap px-2 py-[3px] text-[10px] w-fit"
                           :class="isClosed(inq)?'bg-[#ECFDF3] text-[#16803C]':'bg-[#EFF8FF] text-[#1268F3]'"
@@ -757,6 +770,12 @@ $stepStatuses = ['New','Pending','In Progress','Client/Team Se Reply Pending','C
                          class="inline-flex items-center gap-1 text-[9px] font-extrabold text-[#16803C] bg-[#ECFDF3] px-2 py-0.5 rounded-full">
                       <svg class="w-2.5 h-2.5"><use href="#icon-check-circle"/></svg>All steps completed
                     </div>
+                  </div>
+
+                  <!-- Requirement (shown here instead of the inquiry list column) -->
+                  <div x-show="stripHtml(inq.requirement||'').trim()" class="mb-3 rounded-[8px] border border-[#E4E7EC] bg-[#F8FAFC] px-3 py-2.5">
+                    <div class="text-[9px] font-bold uppercase tracking-[0.05em] text-[#667085] mb-1" x-text="inq.inquiry_type==='Internal Usage' ? 'Requirement' : 'Client Requirement'"></div>
+                    <div class="text-[12px] text-[#172B3A] leading-relaxed rich-editor" x-html="linkify(inq.requirement||'')"></div>
                   </div>
 
                   <!-- No steps -->
@@ -1031,7 +1050,7 @@ $stepStatuses = ['New','Pending','In Progress','Client/Team Se Reply Pending','C
 
                   <div class="min-w-0 flex-1">
                     <div class="flex items-center gap-2 min-w-0">
-                      <span class="text-[11px] font-extrabold text-[#1268F3] shrink-0" x-text="t.inq.id"></span>
+                      <span class="text-[11px] font-extrabold text-[#1268F3] shrink-0" :title="t.inq.id" x-text="shortInqId(t.inq.id)"></span>
                       <span class="text-[12px] font-bold text-[#172B3A] truncate" x-text="t.inq.client"></span>
                       <span x-show="t.inq.company && t.inq.company!==t.inq.client"
                             class="text-[11px] text-[#667085] truncate" x-text="'· '+t.inq.company"></span>
@@ -1074,10 +1093,19 @@ $stepStatuses = ['New','Pending','In Progress','Client/Team Se Reply Pending','C
           <div class="text-[17px] font-bold text-[#172B3A]">Team &amp; Access</div>
           <div class="text-[11px] text-[#667085] mt-0.5">Review sign-up requests, set roles and responsibilities, control who gets in.</div>
         </div>
+        <?php if (is_admin()): ?>
+        <a href="admin/" class="inline-flex items-center gap-1.5 text-[11px] font-bold px-3 py-1.5 rounded-[8px] bg-[#071D2B] text-white hover:bg-[#1268F3] transition-colors">
+          <svg class="w-3.5 h-3.5"><use href="#icon-shield-check"/></svg>
+          Inquiry admin tools
+        </a>
+        <a href="admin/?panel=role" class="inline-flex items-center gap-1.5 text-[11px] font-bold px-3 py-1.5 rounded-[8px] bg-[#EEF4FF] text-[#175CD3] hover:bg-[#1268F3] hover:text-white transition-colors">
+          Manage Role
+        </a>
+        <?php endif; ?>
         <?php if (!is_master_admin()): ?>
         <div class="flex items-center gap-1.5 text-[10px] font-semibold text-[#175CD3] bg-[#EEF4FF] border border-[#DBEAFE] rounded-full px-3 py-1.5">
           <svg class="w-3 h-3 shrink-0"><use href="#icon-shield-check"/></svg>
-          Admin changing roles and deleting accounts is Master Admin only
+          Changing roles and deleting accounts is Master Admin only
         </div>
         <?php endif; ?>
       </div>
@@ -1199,7 +1227,9 @@ $stepStatuses = ['New','Pending','In Progress','Client/Team Se Reply Pending','C
                     <td class="px-4 py-3">
                       <?php if (is_master_admin()): ?>
                       <template x-if="customRoleFor && customRoleFor.id===a.id">
-                        <div class="flex items-center gap-1">
+                        <!-- gap-2, not gap-1: save and cancel sit side by side, so 4px
+                             between them was a mis-tap waiting to happen on touch. -->
+                        <div class="flex items-center gap-2">
                           <input x-model="customRoleFor.value" placeholder="Role name…" class="text-[10px] border border-[#175CD3] rounded-[6px] px-2 py-1 w-24 focus:outline-none" />
                           <button @click="saveCustomRole(a.id)" class="text-[10px] font-bold px-2 py-1 rounded-[6px] bg-[#175CD3] text-white hover:bg-[#1349a8]">✓</button>
                           <button @click="customRoleFor=null" class="text-[10px] px-2 py-1 rounded-[6px] bg-[#F2F4F7] text-[#344054]">✕</button>
@@ -1488,7 +1518,7 @@ $stepStatuses = ['New','Pending','In Progress','Client/Team Se Reply Pending','C
 
                   <!-- Inquiry -->
                   <td class="px-5 py-3.5 whitespace-nowrap">
-                    <button @click="openFuInquiry(fu)" class="text-[12px] font-extrabold text-[#1268F3] hover:underline" x-text="fu.inquiry_id"></button>
+                    <button @click="openFuInquiry(fu)" class="text-[12px] font-extrabold text-[#1268F3] hover:underline" :title="fu.inquiry_id" x-text="shortInqId(fu.inquiry_id)"></button>
                   </td>
 
                   <!-- Client -->
@@ -1701,12 +1731,14 @@ $stepStatuses = ['New','Pending','In Progress','Client/Team Se Reply Pending','C
             </div>
           </div>
           <div class="cal-month-bar-right">
-            <?php if (is_admin()): ?>
+            <!-- Admin = all staff; Manage Role grant holders = self + granted users (even with 0 inquiries) -->
+            <?php if ($canFilterEmployees): ?>
             <div class="relative">
               <select x-model="calUser" class="text-[12px] font-semibold text-[#344054] border border-[#E4E7EC] rounded-[8px] pl-3 pr-7 bg-white focus:outline-none focus:border-[#1268F3] cursor-pointer"
-                      :class="calUser && 'border-[#1268F3] text-[#175CD3]'" style="height:34px;min-width:140px">
-                <template x-for="a in accounts.filter(a=>a.status==='approved')" :key="a.id">
-                  <option :value="a.name" x-text="a.name===currentUser ? a.name+' (me)' : a.name"></option>
+                      :class="calUser && 'border-[#1268F3] text-[#175CD3]'" style="height:34px;min-width:140px"
+                      title="Whose inquiries & follow-ups to show on this calendar">
+                <template x-for="name in calUserOptions" :key="'cal-'+name">
+                  <option :value="name" x-text="name===currentUser ? name+' (me)' : name"></option>
                 </template>
               </select>
               <svg class="w-3 h-3 absolute right-2.5 top-1/2 -translate-y-1/2 text-[#667085] pointer-events-none"><use href="#icon-chevron-down"/></svg>
@@ -1886,7 +1918,7 @@ $stepStatuses = ['New','Pending','In Progress','Client/Team Se Reply Pending','C
             <div class="cal-row cursor-pointer" @click="goToInquiry(inq)">
               <div class="cal-row-main">
                 <div class="cal-row-meta">
-                  <span class="text-[11px] font-extrabold text-[#1268F3]" x-text="inq.id"></span>
+                  <span class="text-[11px] font-extrabold text-[#1268F3]" :title="inq.id" x-text="shortInqId(inq.id)"></span>
                   <span class="text-[11px] font-semibold text-[#667085] tabular-nums" x-text="calCreatedLabel(inq)"></span>
                   <span class="text-[10px] font-bold text-[#344054] bg-[#F2F4F7] rounded-full px-2 py-0.5" x-text="inq.created_by || '—'"></span>
                   <span class="inline-flex items-center rounded-full font-extrabold whitespace-nowrap px-2 py-0.5 text-[9px]" :class="stageClass(inq.stage)" x-text="stageLabel(inq.stage)"></span>
@@ -1895,7 +1927,7 @@ $stepStatuses = ['New','Pending','In Progress','Client/Team Se Reply Pending','C
                   <span class="text-[13px] font-bold text-[#172B3A] truncate" x-text="inq.client"></span>
                   <span class="text-[11px] text-[#98A2B3] truncate" x-text="inq.company"></span>
                 </div>
-                <div class="text-[11px] text-[#667085] truncate" x-text="stripHtml(inq.requirement)"></div>
+                <div class="text-[11px] text-[#667085] truncate" x-text="inq.email_subject || stripHtml(inq.requirement)"></div>
               </div>
               <div class="cal-row-actions" @click.stop>
                 <span class="text-[11px] tabular-nums" :class="isOverdue(inq)?'text-[#B42318] font-bold':'text-[#667085]'" x-text="'Due '+dueLabel(inq)"></span>
@@ -1933,7 +1965,7 @@ $stepStatuses = ['New','Pending','In Progress','Client/Team Se Reply Pending','C
                         x-text="fuStatus(fu)==='overdue'?'Overdue':fuStatus(fu)==='today'?'Today':fuStatus(fu)==='upcoming'?'Upcoming':'Done'"></span>
                   <span class="text-[11px] font-semibold text-[#667085] tabular-nums"
                         x-text="(calDate ? '' : fu.follow_up_date+' · ') + (fu.follow_up_time ? fuTimeLabel(fu.follow_up_time) : 'All day')"></span>
-                  <button type="button" @click="openFuInquiry(fu)" class="text-[11px] font-extrabold text-[#1268F3] hover:underline" x-text="fu.inquiry_id"></button>
+                  <button type="button" @click="openFuInquiry(fu)" class="text-[11px] font-extrabold text-[#1268F3] hover:underline" :title="fu.inquiry_id" x-text="shortInqId(fu.inquiry_id)"></button>
                   <span class="text-[10px] font-semibold text-[#98A2B3]" x-text="fu.assigned_to"></span>
                 </div>
                 <div class="flex items-baseline gap-2 min-w-0">
@@ -3162,21 +3194,26 @@ $stepStatuses = ['New','Pending','In Progress','Client/Team Se Reply Pending','C
 <!-- Add Inquiry Modal -->
 <div x-show="addInquiryOpen" x-cloak @click.self="addInquiryOpen=false"
      class="fixed inset-0 z-50 flex items-center justify-center p-4" style="background:rgba(7,29,43,0.60);backdrop-filter:blur(4px)">
-  <div class="bg-white rounded-[14px] w-full max-w-[980px] flex flex-col" style="box-shadow:0 20px 60px rgba(7,29,43,0.18);max-height:90vh">
+  <div class="bg-white rounded-[14px] w-full max-w-[980px] flex flex-col min-h-0" style="box-shadow:0 20px 60px rgba(7,29,43,0.18);max-height:90vh">
     <div class="flex items-center justify-between px-5 py-4 rounded-t-[14px] shrink-0" style="background:#071D2B">
       <div>
         <h2 class="text-[17px] font-bold text-white leading-tight">Add Inquiry</h2>
       </div>
       <button @click="addInquiryOpen=false;addInquiryForm.errors={}" class="hover:text-white transition-colors ml-4 text-xl" style="color:rgba(255,255,255,0.5)">✕</button>
     </div>
-    <div class="overflow-y-auto flex-1 p-5 space-y-5">
+    <div class="overflow-y-auto flex-1 min-h-0 p-5 space-y-5">
       <!-- Inquiry Details -->
       <div>
         <div class="text-[10px] font-bold uppercase tracking-[0.06em] text-[#667085] pb-1.5 border-b border-[#E4E7EC] mb-3">Inquiry Details</div>
         <div class="grid grid-cols-2 gap-3">
           <div>
             <label class="block text-[10px] font-bold uppercase tracking-[0.04em] text-[#667085] mb-1">Inquiry ID</label>
-            <input type="text" value="<?= htmlspecialchars($nextId) ?>" readonly class="w-full text-[13px] border border-[#E4E7EC] rounded-[8px] px-3 py-2 focus:outline-none bg-[#F7F8FA] text-[#667085] cursor-not-allowed" />
+            <?php
+              $nextIdParts = explode('-', (string)$nextId);
+              $nextIdTail  = preg_replace('/\D/', '', (string)end($nextIdParts));
+              $nextIdShort = $nextIdTail === '' ? $nextId : (strlen($nextIdTail) >= 4 ? substr($nextIdTail, -4) : str_pad($nextIdTail, 4, '0', STR_PAD_LEFT));
+            ?>
+            <input type="text" value="<?= htmlspecialchars($nextIdShort) ?>" title="<?= htmlspecialchars($nextId) ?>" readonly class="w-full text-[13px] border border-[#E4E7EC] rounded-[8px] px-3 py-2 focus:outline-none bg-[#F7F8FA] text-[#667085] cursor-not-allowed" />
           </div>
           <div>
             <label class="block text-[10px] font-bold uppercase tracking-[0.04em] text-[#667085] mb-1">Inquiry Date</label>
@@ -3199,21 +3236,53 @@ $stepStatuses = ['New','Pending','In Progress','Client/Team Se Reply Pending','C
             class="px-3 py-1.5 rounded-[7px] text-[12px] font-semibold transition-colors">Internal Usage</button>
         </div>
       </div>
-      <!-- Project Category (shared catalog: Online / Offline + user-added names) -->
-      <div>
-        <div class="flex items-center justify-between mb-1">
-          <label class="block text-[10px] font-bold uppercase tracking-[0.04em] text-[#667085]">Project Category</label>
-          <button type="button" x-show="isAdmin" @click="addProjectCategory()" class="text-[11px] font-bold text-[#1268F3] hover:underline">+ Add category</button>
+      <!-- Project Category — dropdown list + × on custom rows; + Add category at bottom -->
+      <div class="relative max-w-xs" @keydown.escape.window="_catDropOpen=false">
+        <label class="block text-[10px] font-bold uppercase tracking-[0.04em] text-[#667085] mb-1">Project Category</label>
+        <button type="button"
+          @click="_catDropOpen=!_catDropOpen"
+          :class="addInquiryForm.errors.projectCategory ? 'border-[#B42318]' : (_catDropOpen ? 'border-[#1268F3]' : 'border-[#E4E7EC]')"
+          class="w-full text-left text-[13px] border rounded-[8px] px-3 py-2 bg-white focus:outline-none flex items-center justify-between gap-2 cursor-pointer">
+          <span class="truncate" :class="addInquiryForm.projectCategory ? 'text-[#172B3A] font-semibold' : 'text-[#98A2B3]'"
+                x-text="addInquiryForm.projectCategory || 'Select category'"></span>
+          <svg class="w-3.5 h-3.5 text-[#667085] shrink-0 transition-transform" :class="_catDropOpen && 'rotate-180'" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5"><path d="M6 9l6 6 6-6"/></svg>
+        </button>
+
+        <div x-show="_catDropOpen" x-cloak @click.outside="_catDropOpen=false"
+             class="absolute z-40 left-0 right-0 mt-1.5 bg-white border border-[#E4E7EC] rounded-[10px] shadow-lg overflow-hidden anim-fade">
+          <div class="max-h-48 overflow-y-auto py-1">
+            <button type="button"
+              @click="addInquiryForm.projectCategory=''; delete addInquiryForm.errors.projectCategory; _catDropOpen=false"
+              class="w-full text-left px-3 py-2 text-[12px] font-semibold text-[#98A2B3] hover:bg-[#F8FAFC]">
+              Select category
+            </button>
+            <template x-for="c in projectCategories" :key="c.id">
+              <div class="group flex items-center gap-1 pl-1 pr-1"
+                   :class="addInquiryForm.projectCategory===c.name && 'bg-[#EEF4FF]'">
+                <button type="button"
+                  @click="addInquiryForm.projectCategory=c.name; delete addInquiryForm.errors.projectCategory; _catDropOpen=false"
+                  class="flex-1 min-w-0 text-left px-2 py-2 text-[13px] font-semibold rounded-[7px] hover:bg-[#F5F8FF]"
+                  :class="addInquiryForm.projectCategory===c.name ? 'text-[#175CD3]' : 'text-[#172B3A]'">
+                  <span class="truncate block" x-text="c.name"></span>
+                </button>
+                <!-- × only on custom categories (Admin) — Online / Offline stay -->
+                <button type="button" x-show="isAdmin && Number(c.is_default)!==1"
+                  @click.stop="removeProjectCategory(c)"
+                  class="shrink-0 w-7 h-7 mr-0.5 inline-flex items-center justify-center rounded-[7px] text-[#98A2B3] hover:text-[#B42318] hover:bg-[#FEF3F2] transition-colors"
+                  title="Remove category" aria-label="Remove category">
+                  <svg class="w-3.5 h-3.5" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round"><path d="M18 6L6 18M6 6l12 12"/></svg>
+                </button>
+              </div>
+            </template>
+            <div x-show="!projectCategories.length" class="px-3 py-3 text-[12px] text-[#98A2B3]">No categories yet</div>
+          </div>
+          <div x-show="isAdmin" class="border-t border-[#E4E7EC] bg-[#F8FAFC] p-1.5">
+            <button type="button" @click="addProjectCategory()"
+                    class="w-full flex items-center gap-2 px-2.5 py-2 rounded-[7px] text-[12px] font-bold text-[#1268F3] hover:bg-[#EEF4FF]">
+              <span class="text-[14px] leading-none">+</span> Add category
+            </button>
+          </div>
         </div>
-        <select x-model="addInquiryForm.projectCategory"
-          :class="addInquiryForm.errors.projectCategory ? 'border-[#B42318]' : 'border-[#E4E7EC]'"
-          @change="if(addInquiryForm.projectCategory) delete addInquiryForm.errors.projectCategory"
-          class="w-full max-w-xs text-[13px] border rounded-[8px] px-3 py-2 focus:outline-none focus:border-[#1268F3] bg-white cursor-pointer">
-          <option value="">Select category</option>
-          <template x-for="c in projectCategories" :key="c.id">
-            <option :value="c.name" x-text="c.name"></option>
-          </template>
-        </select>
         <p x-show="addInquiryForm.errors.projectCategory" class="text-[10px] font-semibold text-[#B42318] mt-0.5" x-text="addInquiryForm.errors.projectCategory"></p>
       </div>
       <div x-show="addInquiryForm.inquiryType==='Client Project'" class="space-y-5">
@@ -3325,9 +3394,12 @@ $stepStatuses = ['New','Pending','In Progress','Client/Team Se Reply Pending','C
       </div><!-- /Client Project fields -->
       <!-- Email Subject -->
       <div>
-        <label class="block text-[10px] font-bold uppercase tracking-[0.04em] text-[#667085] mb-1">Email Subject</label>
+        <label class="block text-[10px] font-bold uppercase tracking-[0.04em] text-[#667085] mb-1">Email Subject <span class="text-[#B42318]">*</span></label>
         <input type="text" x-model="addInquiryForm.emailSubject" placeholder="e.g. Re: Survey Requirement for Q3 Project"
-          class="w-full text-[13px] border border-[#E4E7EC] rounded-[8px] px-3 py-2 focus:outline-none focus:border-[#1268F3] bg-white" />
+          :class="addInquiryForm.errors.emailSubject ? 'border-[#B42318]' : 'border-[#E4E7EC]'"
+          @input="if(addInquiryForm.emailSubject.trim()) delete addInquiryForm.errors.emailSubject"
+          class="w-full text-[13px] border rounded-[8px] px-3 py-2 focus:outline-none focus:border-[#1268F3] bg-white" />
+        <p x-show="addInquiryForm.errors.emailSubject" class="text-[10px] font-semibold text-[#B42318] mt-0.5" x-text="addInquiryForm.errors.emailSubject"></p>
       </div>
       <!-- Requirement -->
       <div>
@@ -3383,10 +3455,12 @@ $stepStatuses = ['New','Pending','In Progress','Client/Team Se Reply Pending','C
               </div>
             </template>
             <template x-if="addInquiryForm.inquiryType!=='Internal Usage'">
-              <div class="relative">
-                <span class="absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none text-[#98A2B3]"><svg xmlns="http://www.w3.org/2000/svg" class="w-[14px] h-[14px]" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" viewBox="0 0 24 24"><rect x="3" y="4" width="18" height="18" rx="2"/><line x1="16" y1="2" x2="16" y2="6"/><line x1="8" y1="2" x2="8" y2="6"/><line x1="3" y1="10" x2="21" y2="10"/></svg></span>
-                <input type="text" placeholder="Select date" class="hidden"
-                  x-init="_fpDate($el,()=>addInquiryForm.dueDate,v=>{addInquiryForm.dueDate=v;if(v)delete addInquiryForm.errors.dueDate},'addInquiryForm.dueDate',false,{minDate:'today'})" />
+              <div>
+                <div class="relative">
+                  <span class="absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none text-[#98A2B3]"><svg xmlns="http://www.w3.org/2000/svg" class="w-[14px] h-[14px]" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" viewBox="0 0 24 24"><rect x="3" y="4" width="18" height="18" rx="2"/><line x1="16" y1="2" x2="16" y2="6"/><line x1="8" y1="2" x2="8" y2="6"/><line x1="3" y1="10" x2="21" y2="10"/></svg></span>
+                  <input type="text" placeholder="Select date" class="hidden"
+                    x-init="_fpDate($el,()=>addInquiryForm.dueDate,v=>{addInquiryForm.dueDate=v;if(v)delete addInquiryForm.errors.dueDate},'addInquiryForm.dueDate',false,{minDate:'today'})" />
+                </div>
                 <p class="text-[10px] text-[#667085] mt-1">Client projects can run across future days.</p>
               </div>
             </template>
@@ -3425,18 +3499,20 @@ $stepStatuses = ['New','Pending','In Progress','Client/Team Se Reply Pending','C
         </div>
       </div>
       <!-- Optional follow-up / reminder at create time (Reminders view remains available) -->
-      <div class="px-5 pb-4 pt-1">
+      <div>
         <div class="rounded-[10px] border border-[#E4E7EC] bg-[#F8FAFC] p-3.5 space-y-3">
           <label class="flex items-start gap-2.5 cursor-pointer select-none">
-            <input type="checkbox" x-model="addInquiryForm.scheduleFollowUp"
-                   class="mt-0.5 w-3.5 h-3.5 cursor-pointer accent-[#1268F3] shrink-0"
-                   @change="if(!addInquiryForm.scheduleFollowUp){ delete addInquiryForm.errors.followUpNote; delete addInquiryForm.errors.followUpDate; }" />
-            <span>
-              <span class="block text-[12px] font-bold text-[#172B3A]">Schedule follow-up / reminder</span>
-              <span class="block text-[10px] text-[#667085] mt-0.5">Optional — creates the same Reminders follow-up without leaving this form.</span>
+            <span class="inline-flex h-4 w-3.5 shrink-0 items-center justify-center">
+              <input type="checkbox" x-model="addInquiryForm.scheduleFollowUp"
+                     class="w-3.5 h-3.5 cursor-pointer accent-[#1268F3]"
+                     @change="if(!addInquiryForm.scheduleFollowUp){ delete addInquiryForm.errors.followUpNote; delete addInquiryForm.errors.followUpDate; }" />
+            </span>
+            <span class="min-w-0">
+              <span class="block text-[12px] font-bold text-[#172B3A] leading-4">Schedule follow-up / reminder</span>
+              <span class="block text-[10px] text-[#667085] mt-0.5 leading-snug">Optional — creates the same Reminders follow-up without leaving this form.</span>
             </span>
           </label>
-          <div x-show="addInquiryForm.scheduleFollowUp" x-cloak class="space-y-3 pt-1 border-t border-[#E4E7EC]">
+          <div x-show="addInquiryForm.scheduleFollowUp" x-cloak class="space-y-3 pt-3 border-t border-[#E4E7EC]">
             <div>
               <label class="block text-[10px] font-bold uppercase tracking-[0.04em] text-[#667085] mb-1">Note <span class="text-[#B42318]">*</span></label>
               <input type="text" x-model="addInquiryForm.followUpNote" placeholder="e.g. Call client for proposal feedback"
@@ -3445,7 +3521,7 @@ $stepStatuses = ['New','Pending','In Progress','Client/Team Se Reply Pending','C
                      class="w-full text-[13px] border rounded-[8px] px-3 py-2 focus:outline-none focus:border-[#1268F3] bg-white" />
               <p x-show="addInquiryForm.errors.followUpNote" class="text-[10px] font-semibold text-[#B42318] mt-0.5" x-text="addInquiryForm.errors.followUpNote"></p>
             </div>
-            <div class="grid grid-cols-2 gap-3">
+            <div class="grid grid-cols-1 sm:grid-cols-2 gap-3">
               <div>
                 <label class="block text-[10px] font-bold uppercase tracking-[0.04em] text-[#667085] mb-1">Date <span class="text-[#B42318]">*</span></label>
                 <input type="date" x-model="addInquiryForm.followUpDate"
@@ -3474,16 +3550,16 @@ $stepStatuses = ['New','Pending','In Progress','Client/Team Se Reply Pending','C
         </div>
       </div>
       <!-- Attachments -->
-      <div class="px-5 pb-4 pt-2">
-        <label class="block text-[10px] font-bold uppercase tracking-[0.04em] text-[#667085] mb-1.5">Attachments</label>
-        <label class="inline-flex items-center gap-2 text-[12px] font-semibold text-[#344054] border border-dashed border-[#D1D9E6] rounded-[8px] px-4 py-2 cursor-pointer hover:border-[#1268F3] hover:text-[#175CD3] transition-colors">
-          <svg xmlns="http://www.w3.org/2000/svg" class="w-3.5 h-3.5" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" viewBox="0 0 24 24"><path d="M21.44 11.05l-9.19 9.19a6 6 0 0 1-8.49-8.49l9.19-9.19a4 4 0 0 1 5.66 5.66l-9.2 9.19a2 2 0 0 1-2.83-2.83l8.49-8.48"/></svg>
+      <div>
+        <div class="text-[10px] font-bold uppercase tracking-[0.06em] text-[#667085] pb-1.5 border-b border-[#E4E7EC] mb-3">Attachments</div>
+        <label class="flex items-center justify-center gap-2 w-full text-[12px] font-semibold text-[#344054] border border-dashed border-[#D1D9E6] rounded-[8px] px-4 py-3 cursor-pointer hover:border-[#1268F3] hover:text-[#175CD3] hover:bg-[#F8FAFC] transition-colors">
+          <svg xmlns="http://www.w3.org/2000/svg" class="w-3.5 h-3.5 shrink-0" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" viewBox="0 0 24 24"><path d="M21.44 11.05l-9.19 9.19a6 6 0 0 1-8.49-8.49l9.19-9.19a4 4 0 0 1 5.66 5.66l-9.2 9.19a2 2 0 0 1-2.83-2.83l8.49-8.48"/></svg>
           Choose Files
           <input type="file" multiple x-ref="inqFiles" class="sr-only" accept=".pdf,.doc,.docx,.xls,.xlsx,.ppt,.pptx,.jpg,.jpeg,.png,.gif,.zip,.csv,.txt"
             @change="Array.from($event.target.files).forEach(f=>{if(!addInquiryForm._files)addInquiryForm._files=[];addInquiryForm._files.push(f)})" />
         </label>
         <template x-if="addInquiryForm._files && addInquiryForm._files.length">
-          <div class="mt-2 flex flex-wrap gap-1.5">
+          <div class="mt-2.5 flex flex-wrap gap-1.5">
             <template x-for="(f,i) in (addInquiryForm._files||[])" :key="i">
               <span class="inline-flex items-center gap-1 text-[11px] font-medium text-[#344054] bg-[#F2F4F7] rounded-[5px] px-2 py-0.5">
                 <span x-text="f.name.length>22?f.name.slice(0,22)+'…':f.name"></span>
@@ -3492,9 +3568,9 @@ $stepStatuses = ['New','Pending','In Progress','Client/Team Se Reply Pending','C
             </template>
           </div>
         </template>
-        <p class="text-[10px] text-[#98A2B3] mt-1.5">PDF, Word, Excel, images, ZIP max 10 MB each</p>
+        <p class="text-[10px] text-[#98A2B3] mt-2">PDF, Word, Excel, images, ZIP max 10 MB each</p>
       </div>
-      <div x-show="addInquiryForm.errors._api" class="text-[11px] text-[#B42318] font-semibold px-5 pb-2" x-text="addInquiryForm.errors._api"></div>
+      <div x-show="addInquiryForm.errors._api" class="text-[11px] text-[#B42318] font-semibold" x-text="addInquiryForm.errors._api"></div>
     </div>
     <div class="border-t border-[#E4E7EC] px-5 py-3.5 flex justify-end gap-2 shrink-0 rounded-b-[14px] bg-white">
       <button @click="addInquiryOpen=false;addInquiryForm.errors={}" class="text-[12px] font-bold px-4 py-2 rounded-[8px] bg-[#F2F4F7] text-[#344054] hover:bg-[#E4E7EC] transition-colors">Cancel</button>
@@ -3844,10 +3920,10 @@ $stepStatuses = ['New','Pending','In Progress','Client/Team Se Reply Pending','C
 </div>
 <?php endif; ?>
 
-<!-- Requirement popup -->
+<!-- Email Subject / Requirement popup -->
 <div x-show="reqPopup.show" x-cloak
      :style="{ position:'fixed', left:reqPopup.x+'px', top:reqPopup.y+'px', zIndex:9999, maxWidth:'320px', maxHeight:'280px', overflowY:'auto', background:darkMode?'#151B23':'#fff', border:'1px solid '+(darkMode?'#2A323D':'#D1D9E6'), borderRadius:'10px', padding:'12px 14px', boxShadow:'0 8px 28px rgba(7,29,43,0.14)', pointerEvents:'none' }">
-  <div class="text-[10px] font-bold uppercase tracking-[0.06em] text-[#98A2B3] mb-1.5">Requirement</div>
+  <div class="text-[10px] font-bold uppercase tracking-[0.06em] text-[#98A2B3] mb-1.5" x-text="reqPopup.label || 'Email Subject'"></div>
   <div class="text-[12px] text-[#344054] leading-[1.7]" style="overflow-wrap:anywhere;word-break:break-word" x-text="reqPopup.text"></div>
 </div>
 
@@ -3920,6 +3996,8 @@ function spApp() {
     currentUser:  <?= json_encode($user['name'],  JSON_HEX_TAG) ?>,
     currentRole:  <?= json_encode($user['role'],  JSON_HEX_TAG) ?>,
     currentEmail: <?= json_encode($user['email'], JSON_HEX_TAG) ?>,
+    viewGrantSubjects: <?= json_encode(array_values($viewGrantSubjects), JSON_HEX_TAG) ?>,
+    canFilterEmployees: <?= $canFilterEmployees ? 'true' : 'false' ?>,
 
     // ── UI state ──
     view: 'dashboard',
@@ -4015,7 +4093,7 @@ function spApp() {
     dueWarnOpen: false,
     dueWarnList: [],
     _dueWarned: {},
-    reqPopup: { show: false, text: '', x: 0, y: 0 },
+    reqPopup: { show: false, text: '', label: 'Email Subject', x: 0, y: 0 },
 
     // ── Filters ──
     search: '',
@@ -4030,7 +4108,8 @@ function spApp() {
     // ── Inquiry calendar (own view) ──
     calMonth: new Date().toLocaleDateString('en-CA').slice(0,7), // 'YYYY-MM'
     calDate: '',                                                 // '' | 'YYYY-MM-DD'
-    calUser: <?= json_encode(is_admin() ? $user['name'] : '', JSON_HEX_TAG) ?>, // admin only: whose calendar is shown
+    // Admin / Manage Role viewers pick whose calendar to show; others stay on their own data (calUser '')
+    calUser: <?= json_encode($canFilterEmployees ? (string)($user['name'] ?? '') : '', JSON_HEX_TAG) ?>,
     holidays: [],
     holManageList: [],
     holYearLoaded: 0,
@@ -4148,6 +4227,7 @@ function spApp() {
     newUser:   { name:'', email:'', password:'', role:'Member', customRole:'', error:'', success:'', showPass:false, saving:false, copied:false },
     addInquiryForm: { inquiryType:'Client Project', date: new Date().toLocaleDateString('en-CA'), projectCategory:'', client:'', designation:'', company:'', country:'India', clientType:'New', requirement:'', assignTo:'', dueDate:'', dueTime:'', proposalValue:'', email:'', emailSecondary:'', phone:'', website:'', emailSubject:'', taskInstruction:'', createdBy:'', scheduleFollowUp:false, followUpNote:'', followUpDate: new Date().toLocaleDateString('en-CA'), followUpTime:'', followUpAssignedTo:'', errors:{} },
     projectCategories: [],
+    _catDropOpen: false,
     _clientAcOpen: false,
     _allClientNames: <?= json_encode($_allClientNames, JSON_HEX_TAG) ?>,
 
@@ -4165,6 +4245,10 @@ function spApp() {
       this.addInquiryForm.createdBy = this.currentUser;
       this.loadProjectCategories();
       this.fetchNotifications();
+      // Drop the mobile drawer once we are back at desktop width. Without this,
+      // rotating a phone with the drawer open leaves body.sp-drawer-open applied,
+      // and its touch-action:none blocks scrolling until the menu is toggled again.
+      window.addEventListener('resize', () => { if (window.innerWidth >= 768) this._mob = false; });
       // Unlock Web Audio on first user gesture so due alerts can play later.
       const unlockAudio = () => {
         try {
@@ -4206,6 +4290,19 @@ function spApp() {
       if (this.view==='calendar') this.loadHolidays();
       ['search','statFilter','categoryFilter','typeFilter','employee','dateFilter'].forEach(k => this.$watch(k, () => { this._inqPage=0; }));
       this._startPolling();
+      // Deep-link from admin tools: /index.php?inq=SP-2026-041
+      try {
+        const deepId = new URLSearchParams(window.location.search).get('inq');
+        if (deepId) {
+          this.$nextTick(() => {
+            this.view = 'inquiries';
+            this.goToInquiry(deepId);
+            const clean = new URL(window.location.href);
+            clean.searchParams.delete('inq');
+            window.history.replaceState({}, '', clean.pathname + clean.search + clean.hash);
+          });
+        }
+      } catch (_) {}
       this.$watch('addInquiryForm.client', name => {
         const t = (name||'').trim().toLowerCase();
         if (t.length < 2) { this.addInquiryForm._clientExists = false; return; }
@@ -4403,6 +4500,18 @@ function spApp() {
     },
 
     get viewingEmployee() { return !!this.employee && this.employee !== this.currentUser; },
+    // Admin → every approved staff name; grant holders → only their subjects (+ self for clarity)
+    get employeeFilterNames() {
+      if (this.isAdmin) {
+        return this.accounts.filter(a => a.status==='approved' && a.role!=='Client').map(a => a.name);
+      }
+      const names = [this.currentUser, ...(this.viewGrantSubjects||[])];
+      return [...new Set(names.filter(Boolean))];
+    },
+    // Calendar picker: same people as employee filter — includes granted users with zero inquiries
+    get calUserOptions() {
+      return this.employeeFilterNames;
+    },
 
     get viewTitle() {
       return {dashboard:'Dashboard',tasks:'My Tasks',approvals:'User Management',reminders:'Reminders',reports:'Reports',messages:'Messages',calendar:'Inquiry Calendar',announcements:'Announcements',leave:'Leave',warnings:'Warnings',teams:'Teams',notes:'Notes',resources:'Resources'}[this.view]||'';
@@ -4447,10 +4556,11 @@ function spApp() {
 
     get visibleInquiries() {
       if (this.isAdmin) return this.inquiries;
-      // Server already filters by role; mirror here so client-side stats are consistent
+      // Server already filters by role + view grants; mirror here for client-side stats
+      const allowed = new Set([this.currentUser, ...(this.viewGrantSubjects||[])]);
       return this.inquiries.filter(inq => {
-        const hasStep = (inq.steps||[]).some(s => s.assigned_to===this.currentUser || s.assigned_by===this.currentUser);
-        return inq.created_by===this.currentUser || inq.current_owner===this.currentUser || hasStep;
+        if (allowed.has(inq.created_by) || allowed.has(inq.current_owner)) return true;
+        return (inq.steps||[]).some(s => allowed.has(s.assigned_to) || allowed.has(s.assigned_by));
       });
     },
 
@@ -5096,7 +5206,7 @@ function spApp() {
     _haystack(inq) {
       const steps = inq.steps || [];
       return [
-        inq.id, inq.date, inq.created_at, inq.inquiry_type, inq.project_category, inq.client, inq.designation,
+        inq.id, this.shortInqId(inq.id), inq.date, inq.created_at, inq.inquiry_type, inq.project_category, inq.client, inq.designation,
         inq.company, inq.country, inq.client_type, inq.created_by, inq.current_owner,
         inq.due_date, inq.due_time, inq.delivery_date, inq.follow_up_date,
         inq.stage, inq.outcome, inq.outcome_reason, inq.proposal_value, inq.final_value,
@@ -5108,7 +5218,7 @@ function spApp() {
         ...steps.flatMap(s => [s.assigned_to, s.assigned_by, s.status, this.stripHtml(s.instruction || '')]),
       ].filter(Boolean).join(' ').toLowerCase();
     },
-    showReqPopup(e, html) {
+    showReqPopup(e, html, label) {
       const r = e.currentTarget.getBoundingClientRect();
       const popupMaxH = 280;
       const x = Math.min(r.left, window.innerWidth - 320);
@@ -5118,9 +5228,17 @@ function spApp() {
         // Not enough room below  flip above the row instead
         y = Math.max(window.scrollY + 8, r.top + window.scrollY - popupMaxH - 6);
       }
-      this.reqPopup = { show: true, text: this.stripHtml(html), x, y };
+      this.reqPopup = { show: true, text: this.stripHtml(html), label: label || 'Email Subject', x, y };
     },
     hideReqPopup() { this.reqPopup.show = false; },
+    // Display last 4 digits of inquiry id (e.g. SP-2026-041 → 0041). Full id stays in title/tooltip.
+    shortInqId(id) {
+      const parts = String(id || '').split('-');
+      const last = parts[parts.length - 1] || String(id || '');
+      const digits = last.replace(/\D/g, '');
+      if (!digits) return id || '—';
+      return digits.length >= 4 ? digits.slice(-4) : digits.padStart(4, '0');
+    },
     linkify(html) {
       const sanitized = DOMPurify.sanitize(html||'', {ADD_ATTR:['target','rel']});
       const div = document.createElement('div');
@@ -5285,6 +5403,12 @@ function spApp() {
         if (d.ok && Array.isArray(d.data)) this.projectCategories = d.data;
       } catch (_) { /* keep empty until retry */ }
     },
+    get canRemoveSelectedCategory() {
+      const name = (this.addInquiryForm.projectCategory || '').trim();
+      if (!name) return false;
+      const row = (this.projectCategories || []).find(c => String(c.name).toLowerCase() === name.toLowerCase());
+      return !!(row && Number(row.is_default) !== 1);
+    },
     async addProjectCategory() {
       if (!this.isAdmin) { this.addToast('Only Admin can add project categories.', 'error'); return; }
       const raw = prompt('New project category name:');
@@ -5300,7 +5424,31 @@ function spApp() {
       }
       this.addInquiryForm.projectCategory = row.name;
       delete this.addInquiryForm.errors.projectCategory;
+      this._catDropOpen = false;
       this.addToast(d.existed ? ('Using existing “'+row.name+'”') : ('Added “'+row.name+'”'));
+    },
+    async removeProjectCategory(target = null) {
+      if (!this.isAdmin) { this.addToast('Only Admin can remove project categories.', 'error'); return; }
+      let row = target;
+      if (!row) {
+        const name = (this.addInquiryForm.projectCategory || '').trim();
+        if (!name) { this.addToast('Select a category to remove.', 'error'); return; }
+        row = (this.projectCategories || []).find(c => String(c.name).toLowerCase() === name.toLowerCase());
+      }
+      if (!row) { this.addToast('Category not found.', 'error'); return; }
+      if (Number(row.is_default) === 1) {
+        this.addToast('Built-in categories (Online / Offline) cannot be removed.', 'error');
+        return;
+      }
+      if (!confirm('Remove category “'+row.name+'” from the list?\n\nExisting inquiries keep this label; it will just disappear from the dropdown.')) return;
+      const d = await this.api('api/categories.php', { action:'remove', id: row.id, name: row.name });
+      if (!d.ok) { this.addToast(d.message || 'Could not remove category.', 'error'); return; }
+      if (Array.isArray(d.data)) this.projectCategories = d.data;
+      else this.projectCategories = this.projectCategories.filter(c => String(c.id) !== String(row.id));
+      if (String(this.addInquiryForm.projectCategory || '').toLowerCase() === String(row.name).toLowerCase()) {
+        this.addInquiryForm.projectCategory = '';
+      }
+      this.addToast(d.message || ('Removed “'+row.name+'”'));
     },
     async addInquiry() {
       this.addInquiryForm.errors = {};
@@ -5311,6 +5459,7 @@ function spApp() {
       }
       if (isClientProject && !this.addInquiryForm.client.trim())         e.client          = 'Client name is required.';
       if (isClientProject && !this.addInquiryForm.company.trim())        e.company         = 'Company is required.';
+      if (!this.addInquiryForm.emailSubject.trim())                     e.emailSubject    = 'Email subject is required.';
       if (!this.stripHtml(this.addInquiryForm.requirement).trim())      e.requirement     = 'Requirement is required.';
       if (!this.addInquiryForm.assignTo)                                e.assignTo        = 'Please select a user.';
       if (!this.stripHtml(this.addInquiryForm.taskInstruction).trim())  e.taskInstruction = 'Task instruction is required.';
@@ -6360,12 +6509,21 @@ function spApp() {
 
     // { 'YYYY-MM-DD': count } across every inquiry this user can see recomputes
     // automatically when one is added, so no separate calendar fetch is needed.
-    // Both calendar sources honour the admin-only user picker; calUser stays '' for everyone else.
+    // calUser picker: Admin + Manage Role grant holders. Empty calUser = all visible (rare).
     get calSrcInquiries() {
-      return this.calUser ? this.visibleInquiries.filter(i => this._inqBelongsTo(i, this.calUser)) : this.visibleInquiries;
+      if (!this.calUser) return this.visibleInquiries;
+      // Only allow switching to self / granted subjects (or anyone if admin)
+      if (!this.isAdmin && !(this.calUserOptions || []).includes(this.calUser)) {
+        return this.visibleInquiries.filter(i => this._inqBelongsTo(i, this.currentUser));
+      }
+      return this.visibleInquiries.filter(i => this._inqBelongsTo(i, this.calUser));
     },
     get calSrcFollowUps() {
-      return this.calUser ? this.rmFollowUps.filter(f => this._fuBelongsTo(f, this.calUser)) : this.rmFollowUps;
+      if (!this.calUser) return this.rmFollowUps;
+      if (!this.isAdmin && !(this.calUserOptions || []).includes(this.calUser)) {
+        return this.rmFollowUps.filter(f => this._fuBelongsTo(f, this.currentUser));
+      }
+      return this.rmFollowUps.filter(f => this._fuBelongsTo(f, this.calUser));
     },
 
     get calCounts() {

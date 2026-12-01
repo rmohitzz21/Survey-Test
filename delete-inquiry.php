@@ -1,8 +1,10 @@
 <?php
 // Access: log in as Master Admin, then open /delete-inquiry.php
+// Prefer /admin/ for the full toolkit — this page remains as a focused shortcut.
 require_once __DIR__.'/includes/auth.php';
 require_utility_master_admin('login.php');
 require_once __DIR__.'/includes/db.php';
+require_once __DIR__.'/includes/functions.php';
 
 $csrf  = csrf_token();
 $msg   = '';
@@ -10,48 +12,29 @@ $error = '';
 
 if ($_SERVER['REQUEST_METHOD'] === 'POST') {
     require_csrf();
-    $id = trim($_POST['inquiry_id'] ?? '');
-    if (!$id) {
+    $raw = trim($_POST['inquiry_id'] ?? '');
+    if ($raw === '') {
         $error = 'Please enter an Inquiry ID.';
     } else {
-        $chk = $pdo->prepare("SELECT id, client, company FROM inquiries WHERE id=?");
-        $chk->execute([$id]);
-        $inq = $chk->fetch();
+        $resolved = resolve_inquiry_id($pdo, $raw);
+        if ($resolved === 'ambiguous') {
+            $error = 'Multiple inquiries match "'.$raw.'". Use the full ID (e.g. SP-2026-013).';
+        } elseif ($resolved === null) {
+            $error = 'Inquiry "'.$raw.'" not found.';
+        } else {
+            $chk = $pdo->prepare("SELECT id, client, company FROM inquiries WHERE id=?");
+            $chk->execute([$resolved]);
+            $inq = $chk->fetch();
 
-        if (!$inq) {
-            $error = 'Inquiry "'.$id.'" not found.';
-        } elseif (isset($_POST['confirm']) && $_POST['confirm'] === '1') {
-            // Cascade delete same order as api/inquiry.php delete_inquiry
-            $inqAtts = $pdo->prepare("SELECT filename FROM inquiry_attachments WHERE inquiry_id=?");
-            $inqAtts->execute([$id]);
-            foreach ($inqAtts->fetchAll() as $a) {
-                $p = __DIR__.'/uploads/inq/'.$id.'/'.$a['filename'];
-                if (file_exists($p)) unlink($p);
+            if (!$inq) {
+                $error = 'Inquiry "'.$raw.'" not found.';
+            } elseif (isset($_POST['confirm']) && $_POST['confirm'] === '1') {
+                delete_inquiry_cascade($pdo, $inq['id'], __DIR__);
+                $msg = 'Inquiry <strong>'.htmlspecialchars($inq['id']).'</strong> ('
+                    .htmlspecialchars($inq['client']).($inq['company'] ? ' · '.htmlspecialchars($inq['company']) : '')
+                    .') has been permanently deleted.';
+                $inq = null;
             }
-            @rmdir(__DIR__.'/uploads/inq/'.$id);
-
-            $stepIds = $pdo->prepare("SELECT id FROM inquiry_steps WHERE inquiry_id=?");
-            $stepIds->execute([$id]);
-            foreach ($stepIds->fetchAll() as $s) {
-                $saStmt = $pdo->prepare("SELECT filename FROM step_attachments WHERE step_id=?");
-                $saStmt->execute([$s['id']]);
-                foreach ($saStmt->fetchAll() as $sa) {
-                    $p = __DIR__.'/uploads/'.$s['id'].'/'.$sa['filename'];
-                    if (file_exists($p)) unlink($p);
-                }
-                @rmdir(__DIR__.'/uploads/'.$s['id']);
-            }
-
-            $pdo->prepare("DELETE FROM notifications       WHERE inquiry_id=?")->execute([$id]);
-            $pdo->prepare("DELETE FROM follow_ups          WHERE inquiry_id=?")->execute([$id]);
-            $pdo->prepare("DELETE FROM inquiry_attachments WHERE inquiry_id=?")->execute([$id]);
-            $pdo->prepare("DELETE FROM step_attachments    WHERE step_id IN (SELECT id FROM inquiry_steps WHERE inquiry_id=?)")->execute([$id]);
-            $pdo->prepare("DELETE FROM inquiry_steps       WHERE inquiry_id=?")->execute([$id]);
-            $pdo->prepare("DELETE FROM stage_history       WHERE inquiry_id=?")->execute([$id]);
-            $pdo->prepare("DELETE FROM inquiries           WHERE id=?")->execute([$id]);
-
-            $msg = 'Inquiry <strong>'.$id.'</strong> ('.$inq['client'].($inq['company'] ? ' · '.$inq['company'] : '').') has been permanently deleted.';
-            $inq = null;
         }
     }
 }
@@ -86,19 +69,20 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
   .msg-ok{background:#ECFDF3;border:1px solid #A9EFC5;border-radius:10px;padding:1rem;font-size:13px;color:#16803C;font-weight:600}
   .msg-err{background:#FEF3F2;border:1px solid #FECDCA;border-radius:10px;padding:1rem;font-size:13px;color:#B42318;font-weight:600}
   .warning{font-size:11px;color:#98A2B3;text-align:center}
+  .link{text-align:center;font-size:12px;color:#1268F3;font-weight:700;text-decoration:none}
 </style>
 </head>
 <body>
 <div class="card">
   <div class="header">
     <h1>Delete Inquiry</h1>
-    <p>Survey Pacific Admin Tool</p>
+    <p>Survey Pacific Admin Tool · <a href="admin/" style="color:#B2DDFF">Full admin tools</a></p>
   </div>
   <div class="body">
 
     <?php if ($msg): ?>
       <div class="msg-ok"><?= $msg ?></div>
-      <a href="" style="text-align:center;font-size:12px;color:#1268F3;font-weight:700;text-decoration:none">← Delete another</a>
+      <a href="" class="link">← Delete another</a>
 
     <?php else: ?>
 
@@ -107,7 +91,6 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
       <?php endif; ?>
 
       <?php if (isset($inq) && $inq): ?>
-        <!-- Confirm step -->
         <div class="confirm-box">
           <p>Are you sure you want to permanently delete:</p>
           <div class="inq-id"><?= htmlspecialchars($inq['id']) ?></div>
@@ -123,16 +106,15 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
         </div>
 
       <?php else: ?>
-        <!-- Entry step -->
         <form method="POST">
           <input type="hidden" name="csrf" value="<?= htmlspecialchars($csrf, ENT_QUOTES, 'UTF-8') ?>">
           <div>
             <label>Inquiry ID</label>
-            <input type="text" name="inquiry_id" placeholder="e.g. SP-2026-013" value="<?= htmlspecialchars($_POST['inquiry_id'] ?? '') ?>" autofocus>
+            <input type="text" name="inquiry_id" placeholder="e.g. SP-2026-013 or 0013" value="<?= htmlspecialchars($_POST['inquiry_id'] ?? '') ?>" autofocus>
           </div>
           <button type="submit" class="btn-delete" style="margin-top:.25rem">Find &amp; Delete →</button>
         </form>
-        <p class="warning">⚠ This tool permanently deletes the inquiry and all related data from the live database.</p>
+        <p class="warning">⚠ Permanently deletes the inquiry and related data. Prefer <a href="admin/">Admin tools</a> for a safer review-first flow.</p>
       <?php endif; ?>
 
     <?php endif; ?>

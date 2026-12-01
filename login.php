@@ -15,6 +15,7 @@ require_no_auth('index.php');
 <link rel="preconnect" href="https://cdn.jsdelivr.net">
 <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800;900&family=Nunito:wght@700&display=swap">
 <link rel="stylesheet" href="assets/app.css">
+<link rel="stylesheet" href="assets/css/responsive.css?v=1">
 <script defer src="https://cdn.jsdelivr.net/npm/alpinejs@3.14.3/dist/cdn.min.js"></script>
 <style>
   * { font-family: 'Inter', system-ui, sans-serif; box-sizing: border-box; }
@@ -28,6 +29,12 @@ require_no_auth('index.php');
   .animate-spin      { animation: spin 1s linear infinite; }
   @media (max-width:767px){
     input:not([type=checkbox]):not([type=radio]),select,textarea{font-size:16px!important}
+  }
+  /* Below ~480px the 160px logo plus both header pills overflow the viewport by
+     about 23px and the page scrolls sideways. Shrinking the logo is enough —
+     the pills stay full size because they are the tap targets. */
+  @media (max-width:480px){
+    header svg.sp-login-logo{ width:124px }
   }
   :root{
     --sp-page-bg: linear-gradient(160deg,#EEF3FB 0%,#E4EBF7 45%,#DDE6F5 100%);
@@ -69,7 +76,7 @@ require_no_auth('index.php');
 <!-- Top navbar -->
 <header class="relative z-10 flex items-center justify-between px-4 sm:px-8 md:px-14" style="height:64px">
   <div class="flex items-center">
-    <svg class="w-[160px] sm:w-[210px]" height="38" viewBox="0 0 300 52" fill="none" xmlns="http://www.w3.org/2000/svg">
+    <svg class="sp-login-logo w-[160px] sm:w-[210px]" height="38" viewBox="0 0 300 52" fill="none" xmlns="http://www.w3.org/2000/svg">
       <circle cx="26" cy="26" r="22" stroke="#1D3461" stroke-width="3.2"/>
       <circle cx="26" cy="26" r="9" fill="#1D3461"/>
       <text x="58" y="31" font-family="'Nunito','Inter',system-ui,sans-serif" font-size="28" font-weight="700" fill="#1D3461" letter-spacing="-0.3">Survey Pacific</text>

@@ -197,7 +197,9 @@
   .inq-cell-actions { overflow:visible }
   .inq-name { white-space:nowrap; overflow:hidden; text-overflow:ellipsis; max-width:100%; line-height:1.35 }
   /* ── Dashboard stat tiles: smooth hover/press feedback ── */
-  .stat-tile { transition: box-shadow .15s ease, border-color .15s ease, transform .1s ease }
+  .stat-tile { transition: box-shadow .15s ease, border-color .15s ease, transform .1s ease; outline: none }
+  .stat-tile:focus,
+  .stat-tile:focus-visible { outline: none }
   .stat-tile:hover { border-color: #C8D2DF }
   .stat-tile:active { transform: scale(0.98) }
   /* ── Messages: WhatsApp-style single-pane view on mobile (list <-> thread) ── */

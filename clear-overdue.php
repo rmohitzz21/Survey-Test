@@ -1,31 +1,41 @@
 <?php
 // Access: log in as Master Admin, then open /clear-overdue.php
+// Prefer /admin/ for the full toolkit — this page remains as a focused shortcut.
 require_once __DIR__.'/includes/auth.php';
-require_utility_master_admin('login.php');
+require_utility_admin('login.php');
 require_once __DIR__.'/includes/db.php';
+require_once __DIR__.'/includes/functions.php';
 
 $csrf  = csrf_token();
 $msg   = '';
 $error = '';
+$byUser = (string)(($_SESSION['user']['name'] ?? 'Master Admin'));
 
 if ($_SERVER['REQUEST_METHOD'] === 'POST') {
     require_csrf();
-    $id = trim($_POST['inquiry_id'] ?? '');
-    if (!$id) {
+    $raw = trim($_POST['inquiry_id'] ?? '');
+    if ($raw === '') {
         $error = 'Please enter an Inquiry ID.';
     } else {
-        $chk = $pdo->prepare("SELECT id, client, company, stage, outcome FROM inquiries WHERE id=?");
-        $chk->execute([$id]);
-        $inq = $chk->fetch();
+        $resolved = resolve_inquiry_id($pdo, $raw);
+        if ($resolved === 'ambiguous') {
+            $error = 'Multiple inquiries match "'.$raw.'". Use the full ID (e.g. SP-2026-013).';
+        } elseif ($resolved === null) {
+            $error = 'Inquiry "'.$raw.'" not found.';
+        } else {
+            $chk = $pdo->prepare("SELECT id, client, company, stage, outcome FROM inquiries WHERE id=?");
+            $chk->execute([$resolved]);
+            $inq = $chk->fetch();
 
-        if (!$inq) {
-            $error = 'Inquiry "'.$id.'" not found.';
-        } elseif (isset($_POST['confirm']) && $_POST['confirm'] === '1') {
-            // Same closed signal the app itself sends from the stage-update UI
-            // closed_at too, or force-closing here would wipe the miss out of the admin report
-            $pdo->prepare("UPDATE inquiries SET stage='Closure', outcome='Inquiry Closed', closed_at=COALESCE(closed_at,NOW()) WHERE id=?")->execute([$id]);
-            $msg = 'Inquiry <strong>'.$id.'</strong> ('.$inq['client'].($inq['company'] ? ' · '.$inq['company'] : '').') marked as completed no longer overdue.';
-            $inq = null;
+            if (!$inq) {
+                $error = 'Inquiry "'.$raw.'" not found.';
+            } elseif (isset($_POST['confirm']) && $_POST['confirm'] === '1') {
+                clear_inquiry_overdue($pdo, $inq['id'], $byUser);
+                $msg = 'Inquiry <strong>'.htmlspecialchars($inq['id']).'</strong> ('
+                    .htmlspecialchars($inq['client']).($inq['company'] ? ' · '.htmlspecialchars($inq['company']) : '')
+                    .') marked as completed — no longer overdue.';
+                $inq = null;
+            }
         }
     }
 }
@@ -60,19 +70,20 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
   .msg-ok{background:#ECFDF3;border:1px solid #A9EFC5;border-radius:10px;padding:1rem;font-size:13px;color:#16803C;font-weight:600}
   .msg-err{background:#FEF3F2;border:1px solid #FECDCA;border-radius:10px;padding:1rem;font-size:13px;color:#B42318;font-weight:600}
   .warning{font-size:11px;color:#98A2B3;text-align:center}
+  .link{text-align:center;font-size:12px;color:#1268F3;font-weight:700;text-decoration:none}
 </style>
 </head>
 <body>
 <div class="card">
   <div class="header">
     <h1>Clear Overdue</h1>
-    <p>Survey Pacific Admin Tool</p>
+    <p>Survey Pacific Admin Tool · <a href="admin/" style="color:#B2DDFF">Full admin tools</a></p>
   </div>
   <div class="body">
 
     <?php if ($msg): ?>
       <div class="msg-ok"><?= $msg ?></div>
-      <a href="" style="text-align:center;font-size:12px;color:#1268F3;font-weight:700;text-decoration:none">← Clear another</a>
+      <a href="" class="link">← Clear another</a>
 
     <?php else: ?>
 
@@ -81,7 +92,6 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
       <?php endif; ?>
 
       <?php if (isset($inq) && $inq): ?>
-        <!-- Confirm step -->
         <div class="confirm-box">
           <p>Mark this inquiry as completed:</p>
           <div class="inq-id"><?= htmlspecialchars($inq['id']) ?></div>
@@ -97,16 +107,15 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
         </div>
 
       <?php else: ?>
-        <!-- Entry step -->
         <form method="POST">
           <input type="hidden" name="csrf" value="<?= htmlspecialchars($csrf, ENT_QUOTES, 'UTF-8') ?>">
           <div>
             <label>Inquiry ID</label>
-            <input type="text" name="inquiry_id" placeholder="e.g. SP-2026-013" value="<?= htmlspecialchars($_POST['inquiry_id'] ?? '') ?>" autofocus>
+            <input type="text" name="inquiry_id" placeholder="e.g. SP-2026-013 or 0013" value="<?= htmlspecialchars($_POST['inquiry_id'] ?? '') ?>" autofocus>
           </div>
           <button type="submit" class="btn-delete" style="margin-top:.25rem">Find &amp; Clear →</button>
         </form>
-        <p class="warning">⚠ This marks the inquiry as completed (Closure / Inquiry Closed), same as closing it in the app it will no longer show as overdue.</p>
+        <p class="warning">⚠ Marks the inquiry Closure / Inquiry Closed (same as the app). Prefer <a href="admin/">Admin tools</a> for edit + due updates.</p>
       <?php endif; ?>
 
     <?php endif; ?>

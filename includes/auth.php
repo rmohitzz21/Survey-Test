@@ -71,6 +71,29 @@ function require_staff_json(): void {
     }
 }
 
+/** Render a short HTML 403 for utility pages (instead of a bare die()). */
+function sp_utility_forbidden(string $needed, string $backHref = '../index.php'): never {
+    $role = htmlspecialchars((string)($_SESSION['user']['role'] ?? 'unknown'), ENT_QUOTES, 'UTF-8');
+    $name = htmlspecialchars((string)($_SESSION['user']['name'] ?? ''), ENT_QUOTES, 'UTF-8');
+    $neededH = htmlspecialchars($needed, ENT_QUOTES, 'UTF-8');
+    $backH = htmlspecialchars($backHref, ENT_QUOTES, 'UTF-8');
+    http_response_code(403);
+    header('Content-Type: text/html; charset=UTF-8');
+    echo '<!DOCTYPE html><html lang="en"><head><meta charset="UTF-8"><meta name="viewport" content="width=device-width,initial-scale=1">'
+        . '<title>Access denied</title>'
+        . '<style>body{font-family:system-ui,sans-serif;background:#F4F6F8;color:#172B3A;min-height:100vh;display:flex;align-items:center;justify-content:center;padding:24px;margin:0}'
+        . '.card{background:#fff;border:1px solid #E4E7EC;border-radius:14px;max-width:440px;width:100%;padding:22px 24px;box-shadow:0 8px 28px rgba(7,29,43,.08)}'
+        . 'h1{font-size:16px;margin:0 0 8px}p{font-size:13px;color:#667085;line-height:1.5;margin:0 0 10px}'
+        . '.role{display:inline-block;font-size:11px;font-weight:700;background:#FEF3F2;color:#B42318;border-radius:999px;padding:3px 8px;margin-bottom:12px}'
+        . 'a{color:#1268F3;font-weight:700;text-decoration:none}a:hover{text-decoration:underline}</style></head><body>'
+        . '<div class="card"><h1>Access denied</h1>'
+        . '<div class="role">Signed in as ' . ($name !== '' ? $name . ' · ' : '') . $role . '</div>'
+        . '<p>This utility requires a <strong>' . $neededH . '</strong> account.</p>'
+        . '<p>Ask a Master Admin to raise your role under Team &amp; Access, then sign out and back in so the new role applies.</p>'
+        . '<p><a href="' . $backH . '">← Back to app</a></p></div></body></html>';
+    exit;
+}
+
 /** One-off repair / migrate tools — Master Admin session only (no shared URL tokens). */
 function require_utility_master_admin(string $loginRedirect = 'login.php'): void {
     sp_session_start();
@@ -79,8 +102,19 @@ function require_utility_master_admin(string $loginRedirect = 'login.php'): void
         exit;
     }
     if (!is_master_admin()) {
-        http_response_code(403);
-        die('Forbidden — Master Admin login required for this utility.');
+        sp_utility_forbidden('Master Admin', str_starts_with($loginRedirect, '../') ? '../index.php' : 'index.php');
+    }
+}
+
+/** Inquiry admin tools — Admin or Master Admin. */
+function require_utility_admin(string $loginRedirect = 'login.php'): void {
+    sp_session_start();
+    if (empty($_SESSION['user'])) {
+        header('Location: ' . $loginRedirect . '?next=' . urlencode($_SERVER['REQUEST_URI'] ?? ''));
+        exit;
+    }
+    if (!is_admin()) {
+        sp_utility_forbidden('Admin or Master Admin', str_starts_with($loginRedirect, '../') ? '../index.php' : 'index.php');
     }
 }
 

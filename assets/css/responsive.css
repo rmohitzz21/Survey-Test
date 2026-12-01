@@ -1,0 +1,54 @@
+/* Survey Pacific — responsive utilities + mobile input/tap fixes.
+   Loaded AFTER assets/app.css by index.php, login.php, reminder.php and
+   manage-user.php, so these rules win on source order.
+
+   ponytail: the first two blocks are the 15 Tailwind responsive utilities the
+   markup uses but assets/app.css never emitted — it is a purged build from
+   2026-08-04 and the markup has moved on since. There is no package.json or
+   node_modules in this repo, so app.css cannot be rebuilt; hand-writing 15
+   rules is a smaller fix than introducing a Node toolchain to a PHP project
+   that otherwise has no use for one.
+   Ceiling: any NEW sm:/md:/lg: class added to the markup is dead on arrival
+   and has to be added here too. If that starts happening often, restore the
+   Tailwind build instead — tailwind.config.js is already correct, it lists
+   all five class-emitting files. Check with tests/responsive-test.php. */
+
+@media (min-width: 640px) {
+  .sm\:flex        { display: flex }
+  .sm\:flex-row    { flex-direction: row }
+  .sm\:grid-cols-2 { grid-template-columns: repeat(2, minmax(0, 1fr)) }
+  .sm\:gap-2       { gap: .5rem }
+  .sm\:gap-3       { gap: .75rem }
+  .sm\:p-4         { padding: 1rem }
+  .sm\:p-5         { padding: 1.25rem }
+  .sm\:px-3        { padding-left: .75rem;  padding-right: .75rem }
+  .sm\:px-5        { padding-left: 1.25rem; padding-right: 1.25rem }
+  .sm\:px-8        { padding-left: 2rem;    padding-right: 2rem }
+  .sm\:pt-10       { padding-top: 2.5rem }
+  .sm\:w-\[210px\] { width: 210px }
+}
+
+@media (min-width: 1024px) {
+  .lg\:grid-cols-5 { grid-template-columns: repeat(5, minmax(0, 1fr)) }
+  .lg\:col-span-2  { grid-column: span 2 / span 2 }
+  .lg\:col-span-3  { grid-column: span 3 / span 3 }
+}
+
+@media (max-width: 767px) {
+  /* iOS zooms the whole page when a focused control is under 16px. index.php
+     gets this from portal.css; reminder.php and manage-user.php had no guard
+     of their own, and both carry form controls at 12-13px. */
+  input:not([type=checkbox]):not([type=radio]):not([type=file]),
+  select, textarea { font-size: 16px !important }
+
+  /* Tap targets. 44px is the Apple/WCAG floor. These are all real action
+     buttons sitting in gap-spaced flex rows, so a taller box grows the row
+     rather than breaking it, and the 56px topbar still clears a 44px button.
+     .sp-cta is raised at its source in mobile-polish.css — a class selector
+     there would otherwise outrank this element one. */
+  button, [role="button"], select { min-height: 44px }
+
+  /* Opt-out for a control that sits inline inside a line of running text,
+     where a 44px box would wreck the line box instead of helping. */
+  .sp-tap-inline { min-height: 0 }
+}

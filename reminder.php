@@ -40,6 +40,7 @@ if (is_admin()) {
 <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800;900&display=swap">
 <link rel="stylesheet" href="assets/app.css">
 <link rel="stylesheet" href="assets/dark-mode.css">
+<link rel="stylesheet" href="assets/css/responsive.css?v=1">
 <script defer src="https://cdn.jsdelivr.net/npm/alpinejs@3.14.3/dist/cdn.min.js"></script>
 <style>
   html,body{height:100%;overflow:hidden;}

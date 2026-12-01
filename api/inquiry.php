@@ -336,34 +336,12 @@ if ($action === 'delete_inquiry_attachment') {
 if ($action === 'delete_inquiry') {
     if (!is_master_admin())
         json_response(['ok'=>false,'message'=>'Only Master Admin can delete an inquiry.'], 403);
-    $id = $b['id'] ?? '';
-    // Clean up inquiry attachment files from disk
-    $inqAtts = $pdo->prepare("SELECT filename FROM inquiry_attachments WHERE inquiry_id=?");
-    $inqAtts->execute([$id]);
-    foreach ($inqAtts->fetchAll() as $a) {
-        $p = dirname(__DIR__).'/uploads/inq/'.$id.'/'.$a['filename'];
-        if (file_exists($p)) unlink($p);
-    }
-    @rmdir(dirname(__DIR__).'/uploads/inq/'.$id);
-    // Clean up step attachment files from disk
-    $stepIds = $pdo->prepare("SELECT id FROM inquiry_steps WHERE inquiry_id=?");
-    $stepIds->execute([$id]);
-    foreach ($stepIds->fetchAll() as $s) {
-        $saStmt = $pdo->prepare("SELECT filename FROM step_attachments WHERE step_id=?");
-        $saStmt->execute([$s['id']]);
-        foreach ($saStmt->fetchAll() as $sa) {
-            $p = dirname(__DIR__).'/uploads/'.$s['id'].'/'.$sa['filename'];
-            if (file_exists($p)) unlink($p);
-        }
-        @rmdir(dirname(__DIR__).'/uploads/'.$s['id']);
-    }
-    $pdo->prepare("DELETE FROM notifications WHERE inquiry_id=?")->execute([$id]);
-    $pdo->prepare("DELETE FROM follow_ups WHERE inquiry_id=?")->execute([$id]);
-    $pdo->prepare("DELETE FROM inquiry_attachments WHERE inquiry_id=?")->execute([$id]);
-    $pdo->prepare("DELETE FROM step_attachments WHERE step_id IN (SELECT id FROM inquiry_steps WHERE inquiry_id=?)")->execute([$id]);
-    $pdo->prepare("DELETE FROM inquiry_steps WHERE inquiry_id=?")->execute([$id]);
-    $pdo->prepare("DELETE FROM stage_history WHERE inquiry_id=?")->execute([$id]);
-    $pdo->prepare("DELETE FROM inquiries WHERE id=?")->execute([$id]);
+    $id = trim((string)($b['id'] ?? ''));
+    if ($id === '') json_response(['ok'=>false,'message'=>'Inquiry ID is required.'], 400);
+    $resolved = resolve_inquiry_id($pdo, $id);
+    if ($resolved === 'ambiguous') json_response(['ok'=>false,'message'=>'Multiple inquiries match that ID. Use the full Inquiry ID.'], 400);
+    if ($resolved === null) json_response(['ok'=>false,'message'=>'Inquiry not found.'], 404);
+    delete_inquiry_cascade($pdo, $resolved, dirname(__DIR__));
     json_response(['ok'=>true,'data'=>load_inquiries($pdo,$user)]);
 }
 

@@ -263,18 +263,127 @@ function slot_is_taken(PDO $pdo, string $slotDate, string $slotStart, ?string $e
     return null;
 }
 
+// ─── Role view grants (HR-style: user A may view user B's data) ───────────────
+
+function ensure_user_view_grants_table(PDO $pdo): void {
+    static $ready = false;
+    if ($ready) return;
+    try {
+        $pdo->query('SELECT 1 FROM user_view_grants LIMIT 1');
+        $ready = true;
+        return;
+    } catch (Throwable $e) {
+        /* table missing — create below */
+    }
+    $pdo->exec("CREATE TABLE IF NOT EXISTS user_view_grants (
+        id           INT AUTO_INCREMENT PRIMARY KEY,
+        viewer_name  VARCHAR(100) NOT NULL,
+        subject_name VARCHAR(100) NOT NULL,
+        granted_by   VARCHAR(100) NULL,
+        created_at   TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP,
+        UNIQUE KEY uq_viewer_subject (viewer_name, subject_name),
+        INDEX idx_viewer (viewer_name),
+        INDEX idx_subject (subject_name)
+    ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci");
+    $ready = true;
+}
+
+/** Names whose inquiry/work data $viewerName is allowed to view (excluding self). */
+function view_grant_subjects(PDO $pdo, string $viewerName): array {
+    $viewerName = trim($viewerName);
+    if ($viewerName === '') return [];
+    try {
+        ensure_user_view_grants_table($pdo);
+        $st = $pdo->prepare(
+            "SELECT subject_name FROM user_view_grants
+             WHERE viewer_name=? AND subject_name<>?
+             ORDER BY subject_name"
+        );
+        $st->execute([$viewerName, $viewerName]);
+        return $st->fetchAll(PDO::FETCH_COLUMN) ?: [];
+    } catch (Throwable $e) {
+        return [];
+    }
+}
+
+/** All grants grouped by viewer_name → [subject_name, …] for admin UI. */
+function load_view_grants_map(PDO $pdo): array {
+    try {
+        ensure_user_view_grants_table($pdo);
+        $rows = $pdo->query(
+            "SELECT viewer_name, subject_name FROM user_view_grants ORDER BY viewer_name, subject_name"
+        )->fetchAll();
+    } catch (Throwable $e) {
+        return [];
+    }
+    $map = [];
+    foreach ($rows as $r) {
+        $map[$r['viewer_name']][] = $r['subject_name'];
+    }
+    return $map;
+}
+
+/**
+ * Replace the full subject list for one viewer.
+ * $subjects = approved account names this viewer may inspect.
+ */
+function save_view_grants(PDO $pdo, string $viewerName, array $subjects, string $grantedBy = ''): void {
+    $viewerName = trim($viewerName);
+    if ($viewerName === '') throw new InvalidArgumentException('Viewer is required.');
+    ensure_user_view_grants_table($pdo);
+
+    $clean = [];
+    foreach ($subjects as $s) {
+        $s = trim((string)$s);
+        if ($s === '' || strcasecmp($s, $viewerName) === 0) continue;
+        $clean[$s] = true;
+    }
+    $list = array_keys($clean);
+
+    $pdo->beginTransaction();
+    try {
+        $pdo->prepare('DELETE FROM user_view_grants WHERE viewer_name=?')->execute([$viewerName]);
+        if ($list) {
+            $ins = $pdo->prepare(
+                'INSERT INTO user_view_grants (viewer_name, subject_name, granted_by) VALUES (?,?,?)'
+            );
+            foreach ($list as $subject) {
+                $ins->execute([$viewerName, $subject, $grantedBy !== '' ? $grantedBy : null]);
+            }
+        }
+        $pdo->commit();
+    } catch (Throwable $e) {
+        $pdo->rollBack();
+        throw $e;
+    }
+}
+
+/** True when $user may see inquiries belonging to $subjectName via admin role or a view grant. */
+function can_view_user_data(PDO $pdo, array $user, string $subjectName): bool {
+    if (in_array($user['role'] ?? '', ['Master Admin', 'Admin'], true)) return true;
+    $viewer = trim((string)($user['name'] ?? ''));
+    $subjectName = trim($subjectName);
+    if ($viewer === '' || $subjectName === '') return false;
+    if (strcasecmp($viewer, $subjectName) === 0) return true;
+    return in_array($subjectName, view_grant_subjects($pdo, $viewer), true);
+}
+
 // ─── Load inquiries with steps + history ─────────────────────────────────────
 
 function load_inquiries(PDO $pdo, ?array $user = null): array {
     $adminRoles = ['Master Admin', 'Admin'];
-    if ($user && !in_array($user['role'], $adminRoles)) {
-        // Members only receive inquiries they have any connection to
-        $n    = $user['name'];
+    if ($user && !in_array($user['role'], $adminRoles, true)) {
+        // Own work + any users this account is granted to view (HR-style)
+        $n = $user['name'];
+        $subjects = view_grant_subjects($pdo, $n);
+        $names = array_values(array_unique(array_merge([$n], $subjects)));
+        $ph = implode(',', array_fill(0, count($names), '?'));
         $stmt = $pdo->prepare("SELECT DISTINCT i.* FROM inquiries i
             LEFT JOIN inquiry_steps s ON s.inquiry_id=i.id
-            WHERE i.created_by=? OR i.current_owner=? OR s.assigned_to=? OR s.assigned_by=?
+            WHERE i.created_by IN ($ph) OR i.current_owner IN ($ph)
+               OR s.assigned_to IN ($ph) OR s.assigned_by IN ($ph)
             ORDER BY i.created_at DESC, i.id DESC");
-        $stmt->execute([$n,$n,$n,$n]);
+        $stmt->execute(array_merge($names, $names, $names, $names));
         $inqs = $stmt->fetchAll();
     } else {
         $inqs = $pdo->query("SELECT * FROM inquiries ORDER BY created_at DESC, id DESC")->fetchAll();
@@ -339,17 +448,23 @@ function load_inquiries(PDO $pdo, ?array $user = null): array {
     return $inqs;
 }
 
-/** True if the user may see/mutate this inquiry (admin, creator, owner, or step party). */
+/** True if the user may see/mutate this inquiry (admin, creator, owner, step party, or view-grant). */
 function can_access_inquiry(PDO $pdo, string $id, array $user): bool {
     if ($id === '') return false;
     if (in_array($user['role'] ?? '', ['Master Admin', 'Admin'], true)) return true;
     $n = $user['name'] ?? '';
     if ($n === '') return false;
+    $subjects = view_grant_subjects($pdo, $n);
+    $names = array_values(array_unique(array_merge([$n], $subjects)));
+    $ph = implode(',', array_fill(0, count($names), '?'));
     $stmt = $pdo->prepare("SELECT 1 FROM inquiries i
         LEFT JOIN inquiry_steps s ON s.inquiry_id = i.id
-        WHERE i.id = ? AND (i.created_by = ? OR i.current_owner = ? OR s.assigned_to = ? OR s.assigned_by = ?)
+        WHERE i.id = ? AND (
+            i.created_by IN ($ph) OR i.current_owner IN ($ph)
+            OR s.assigned_to IN ($ph) OR s.assigned_by IN ($ph)
+        )
         LIMIT 1");
-    $stmt->execute([$id, $n, $n, $n, $n]);
+    $stmt->execute(array_merge([$id], $names, $names, $names, $names));
     return (bool)$stmt->fetchColumn();
 }
 
@@ -369,6 +484,83 @@ function next_inquiry_id(PDO $pdo): string {
     // Year comes from the clock, not a literal — the sequence itself stays continuous across the
     // year boundary (…SP-2026-041 → SP-2027-042), so an ID is never reused and stays sortable.
     return 'SP-' . date('Y') . '-' . str_pad($max + 1, 3, '0', STR_PAD_LEFT);
+}
+
+/**
+ * Last 4 digits of the inquiry sequence for compact UI (SP-2026-041 → 0041).
+ * Full id stays the source of truth in the database and APIs.
+ */
+function short_inquiry_id(?string $id): string {
+    $id = trim((string)$id);
+    if ($id === '') return '';
+    $parts = explode('-', $id);
+    $last  = (string)end($parts);
+    $digits = preg_replace('/\D/', '', $last) ?? '';
+    if ($digits === '') return $id;
+    return strlen($digits) >= 4 ? substr($digits, -4) : str_pad($digits, 4, '0', STR_PAD_LEFT);
+}
+
+/**
+ * Resolve a typed inquiry reference to the canonical id.
+ * Accepts full ids (SP-2026-041), short digits (041 / 0041), or trailing segments (2026-041).
+ * Returns null when nothing matches, or the string 'ambiguous' when more than one row matches.
+ */
+function resolve_inquiry_id(PDO $pdo, string $raw): ?string {
+    $raw = trim($raw);
+    if ($raw === '') return null;
+
+    $exact = $pdo->prepare('SELECT id FROM inquiries WHERE id=? LIMIT 1');
+    $exact->execute([$raw]);
+    $hit = $exact->fetchColumn();
+    if ($hit) return (string)$hit;
+
+    // Case-insensitive exact (typed sp-2026-041)
+    $ci = $pdo->prepare('SELECT id FROM inquiries WHERE LOWER(id)=LOWER(?) LIMIT 1');
+    $ci->execute([$raw]);
+    $hit = $ci->fetchColumn();
+    if ($hit) return (string)$hit;
+
+    // Digits-only / short display id → match last hyphen segment (portable; no MySQL-only SQL)
+    if (preg_match('/^\d{1,6}$/', $raw)) {
+        $n = (int)$raw;
+        $pads = array_unique([
+            (string)$n,
+            str_pad((string)$n, 3, '0', STR_PAD_LEFT),
+            str_pad((string)$n, 4, '0', STR_PAD_LEFT),
+        ]);
+        $found = [];
+        foreach ($pads as $p) {
+            $q = $pdo->prepare('SELECT id FROM inquiries WHERE id LIKE ?');
+            $q->execute(['%-' . $p]);
+            foreach ($q->fetchAll(PDO::FETCH_COLUMN) as $cand) {
+                $parts = explode('-', (string)$cand);
+                if ((int)end($parts) === $n) $found[(string)$cand] = true;
+            }
+        }
+        $rows = array_keys($found);
+        rsort($rows); // newest-looking ids first (SP-2026-… before SP-2025-…)
+        if (count($rows) === 1) return (string)$rows[0];
+        if (count($rows) > 1) return 'ambiguous';
+        return null;
+    }
+
+    // Trailing segment like 2026-041
+    if (preg_match('/^\d{4}-\d{1,6}$/', $raw)) {
+        $q = $pdo->prepare('SELECT id FROM inquiries WHERE id LIKE ? ORDER BY id DESC LIMIT 2');
+        $q->execute(['%-' . $raw]);
+        $rows = $q->fetchAll(PDO::FETCH_COLUMN);
+        if (count($rows) === 1) return (string)$rows[0];
+        if (count($rows) > 1) return 'ambiguous';
+        return null;
+    }
+
+    // Soft prefix / contains (SP-2026-04…)
+    $q = $pdo->prepare('SELECT id FROM inquiries WHERE id LIKE ? ORDER BY id DESC LIMIT 2');
+    $q->execute(['%' . $raw . '%']);
+    $rows = $q->fetchAll(PDO::FETCH_COLUMN);
+    if (count($rows) === 1) return (string)$rows[0];
+    if (count($rows) > 1) return 'ambiguous';
+    return null;
 }
 
 // ─── Leave notice window ──────────────────────────────────────────────────────
@@ -405,9 +597,7 @@ function leave_type_allowed(string $type, string $startDate, ?int $now = null): 
 /**
  * Removes an inquiry's attachment files from disk, then its child rows, then the inquiry.
  * $root is the project root (the directory holding /uploads).
- *
- * ponytail: api/inquiry.php (delete_inquiry) and delete-inquiry.php still carry their own
- * identical copies of this cascade — swap both for this call next time either is touched.
+ * Used by admin tools, manage-user.php, and api/inquiry.php delete_inquiry.
  */
 function delete_inquiry_cascade(PDO $pdo, string $id, string $root): void {
     $atts = $pdo->prepare("SELECT filename FROM inquiry_attachments WHERE inquiry_id=?");
@@ -420,7 +610,9 @@ function delete_inquiry_cascade(PDO $pdo, string $id, string $root): void {
 
     $steps = $pdo->prepare("SELECT id FROM inquiry_steps WHERE inquiry_id=?");
     $steps->execute([$id]);
+    $stepIds = [];
     foreach ($steps->fetchAll() as $s) {
+        $stepIds[] = (int)$s['id'];
         $sa = $pdo->prepare("SELECT filename FROM step_attachments WHERE step_id=?");
         $sa->execute([$s['id']]);
         foreach ($sa->fetchAll() as $f) {
@@ -433,10 +625,37 @@ function delete_inquiry_cascade(PDO $pdo, string $id, string $root): void {
     $pdo->prepare("DELETE FROM notifications       WHERE inquiry_id=?")->execute([$id]);
     $pdo->prepare("DELETE FROM follow_ups          WHERE inquiry_id=?")->execute([$id]);
     $pdo->prepare("DELETE FROM inquiry_attachments WHERE inquiry_id=?")->execute([$id]);
-    $pdo->prepare("DELETE FROM step_attachments    WHERE step_id IN (SELECT id FROM inquiry_steps WHERE inquiry_id=?)")->execute([$id]);
+    if ($stepIds) {
+        $in = implode(',', array_fill(0, count($stepIds), '?'));
+        $pdo->prepare("DELETE FROM step_attachments WHERE step_id IN ($in)")->execute($stepIds);
+    }
     $pdo->prepare("DELETE FROM inquiry_steps       WHERE inquiry_id=?")->execute([$id]);
     $pdo->prepare("DELETE FROM stage_history       WHERE inquiry_id=?")->execute([$id]);
     $pdo->prepare("DELETE FROM inquiries           WHERE id=?")->execute([$id]);
+}
+
+/**
+ * Mark an inquiry closed so it leaves overdue lists (same signal as Closure in the app).
+ * Writes a stage_history row when possible.
+ */
+function clear_inquiry_overdue(PDO $pdo, string $id, string $byUser = 'Admin'): void {
+    // Bind closed_at from PHP so MySQL and SQLite test stubs both work.
+    $now = date('Y-m-d H:i:s');
+    $pdo->prepare(
+        "UPDATE inquiries SET stage='Closure', outcome='Inquiry Closed',
+         closed_at=COALESCE(closed_at, ?) WHERE id=?"
+    )->execute([$now, $id]);
+    try {
+        $pdo->prepare(
+            "INSERT INTO stage_history (inquiry_id,stage,outcome,by_user,date,remark)
+             VALUES (?,?,?,?,?,?)"
+        )->execute([
+            $id, 'Closure', 'Inquiry Closed', $byUser,
+            date('d M Y · H:i'), 'Cleared overdue via admin tools',
+        ]);
+    } catch (Throwable $e) {
+        /* history table optional mid-migrate */
+    }
 }
 
 /**
