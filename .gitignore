@@ -36,3 +36,6 @@ uploads/**
 # Local build/cache noise (Tailwind rebuild is manual)
 node_modules/
 npm-debug.log*
+
+# Composer (PSR-4 fallback lives in app/Bootstrap/autoload.php)
+/vendor/

@@ -13,7 +13,7 @@ Clients may have limited accounts; most workflows are staff-oriented (Member, Ad
 | Server | PHP on Apache (typically XAMPP locally) |
 | Data | MySQL via PDO (`includes/db.php`) |
 | Auth | PHP sessions + CSRF tokens (`includes/auth.php`) |
-| UI | Alpine.js SPA-style shell inside `index.php` |
+| UI | Alpine.js multi-page portal (`index.php` = Dashboard; `views/` + `includes/portal/`) |
 | Styles | Tailwind build → `assets/app.css`, plus `assets/css/portal.css`, `assets/dark-mode.css`, `assets/mobile-polish.css` |
 | Charts | Chart.js under `assets/vendor/` |
 

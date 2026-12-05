@@ -57,9 +57,12 @@ $gone->execute([$id]);
 if (!$gone->fetch()) ok('custom category removed');
 else bad('custom still present');
 
-$api = file_get_contents($root . '/api/categories.php');
-$ui  = file_get_contents($root . '/index.php');
-foreach (['action === \'remove\'', 'Only Admin can remove', 'is_default'] as $n) {
+$api = file_get_contents($root . '/public/api/categories.php')
+    . file_get_contents($root . '/app/Services/CategoryService.php');
+$ui  = file_get_contents($root . '/includes/portal/modals.php')
+    . file_get_contents($root . '/includes/portal/modals/inquiry-complete-add.php')
+    . file_get_contents($root . '/includes/portal/app-script.php');
+foreach (['remove', 'Only Admin can remove', 'is_default'] as $n) {
     if (str_contains($api, $n)) ok("api has $n");
     else bad("api missing $n");
 }

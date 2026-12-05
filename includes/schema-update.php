@@ -83,6 +83,7 @@ function sp_run_schema_update(PDO $pdo): array {
             due_date       VARCHAR(20)  NOT NULL DEFAULT 'TBD',
             stage          VARCHAR(100) NOT NULL DEFAULT 'Inquiry Received',
             outcome        VARCHAR(100) NOT NULL DEFAULT 'In Progress',
+            project_status VARCHAR(20)  NOT NULL DEFAULT 'Active',
             outcome_reason VARCHAR(255),
             proposal_value VARCHAR(30),
             delivery_date  VARCHAR(20),
@@ -211,7 +212,7 @@ function sp_run_schema_update(PDO $pdo): array {
             sender_id   INT       NOT NULL,
             receiver_id INT       NOT NULL,
             body        TEXT      NOT NULL,
-            attachment  VARCHAR(255) NULL,
+            attachment  TEXT NULL,
             is_read     TINYINT(1) NOT NULL DEFAULT 0,
             created_at  TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP,
             FOREIGN KEY (sender_id) REFERENCES accounts(id) ON DELETE CASCADE,
@@ -314,7 +315,10 @@ function sp_run_schema_update(PDO $pdo): array {
         ['table'=>'inquiries',     'column'=>'team_remark',      'sql'=>"ALTER TABLE inquiries ADD COLUMN team_remark TEXT NULL AFTER admin_remark"],
         ['table'=>'inquiries',     'column'=>'team_remark_by',   'sql'=>"ALTER TABLE inquiries ADD COLUMN team_remark_by VARCHAR(100) NULL AFTER team_remark"],
         ['table'=>'inquiries',     'column'=>'inquiry_type',     'sql'=>"ALTER TABLE inquiries ADD COLUMN inquiry_type VARCHAR(20) NOT NULL DEFAULT 'Client Project' AFTER date"],
-        ['table'=>'messages',      'column'=>'attachment',       'sql'=>"ALTER TABLE messages ADD COLUMN attachment VARCHAR(255) NULL AFTER body"],
+        ['table'=>'messages',      'column'=>'attachment',       'sql'=>"ALTER TABLE messages ADD COLUMN attachment TEXT NULL AFTER body"],
+        ['table'=>'messages',      'column'=>'reply_to_id',      'sql'=>"ALTER TABLE messages ADD COLUMN reply_to_id INT NULL AFTER attachment"],
+        ['table'=>'messages',      'column'=>'edited_at',        'sql'=>"ALTER TABLE messages ADD COLUMN edited_at TIMESTAMP NULL DEFAULT NULL"],
+        ['table'=>'messages',      'column'=>'deleted_at',       'sql'=>"ALTER TABLE messages ADD COLUMN deleted_at TIMESTAMP NULL DEFAULT NULL"],
         ['table'=>'accounts',      'column'=>'last_seen_at',     'sql'=>"ALTER TABLE accounts ADD COLUMN last_seen_at TIMESTAMP NULL AFTER requested_at"],
         ['table'=>'leave_requests', 'column'=>'leave_type',       'sql'=>"ALTER TABLE leave_requests ADD COLUMN leave_type VARCHAR(40) NOT NULL DEFAULT 'Casual Leave' AFTER account_id"],
         ['table'=>'inquiries',     'column'=>'due_time',         'sql'=>"ALTER TABLE inquiries ADD COLUMN due_time VARCHAR(5) NULL AFTER due_date"],
@@ -326,6 +330,7 @@ function sp_run_schema_update(PDO $pdo): array {
         ['table'=>'inquiries',     'column'=>'closed_at',        'sql'=>"ALTER TABLE inquiries ADD COLUMN closed_at TIMESTAMP NULL AFTER outcome_reason"],
         ['table'=>'accounts',      'column'=>'role_description', 'sql'=>"ALTER TABLE accounts ADD COLUMN role_description VARCHAR(600) NULL AFTER role"],
         ['table'=>'inquiries',     'column'=>'project_category', 'sql'=>"ALTER TABLE inquiries ADD COLUMN project_category VARCHAR(100) NULL AFTER inquiry_type"],
+        ['table'=>'inquiries',     'column'=>'project_status',   'sql'=>"ALTER TABLE inquiries ADD COLUMN project_status VARCHAR(20) NOT NULL DEFAULT 'Active' AFTER outcome"],
     ];
 
     foreach ($migrations as $m) {
@@ -341,6 +346,31 @@ function sp_run_schema_update(PDO $pdo): array {
         } catch (Exception $e) {
             $results[] = ['err', $m['table'].'.'.$m['column'].' — ERROR: '.$e->getMessage()];
         }
+    }
+
+    // Backfill project_status from legacy stage/outcome / closed_at.
+    // When the column was first added it DEFAULT'd every row to Active, so finished
+    // work looked open and overdue. Safe to re-run — only touches Active rows that
+    // already look closed by stage, outcome, or closed_at.
+    try {
+        $hasPs = $pdo->query("SELECT COUNT(*) FROM information_schema.COLUMNS
+            WHERE TABLE_SCHEMA=DATABASE() AND TABLE_NAME='inquiries' AND COLUMN_NAME='project_status'")->fetchColumn();
+        if ((int)$hasPs > 0) {
+            $closedOutcomes = ['Payment Received','Inquiry Closed','Completed','Project Lost','Lost','Cancelled','No Reply'];
+            $closedStages   = ['Payment Received','Project Closed','Proposal Lost','Closure','Cancelled'];
+            $phO = implode(',', array_fill(0, count($closedOutcomes), '?'));
+            $phS = implode(',', array_fill(0, count($closedStages), '?'));
+            $hasClosedAt = (int)$pdo->query("SELECT COUNT(*) FROM information_schema.COLUMNS
+                WHERE TABLE_SCHEMA=DATABASE() AND TABLE_NAME='inquiries' AND COLUMN_NAME='closed_at'")->fetchColumn() > 0;
+            $closedAtClause = $hasClosedAt ? ' OR closed_at IS NOT NULL' : '';
+            $stmt = $pdo->prepare("UPDATE inquiries SET project_status='Closed'
+                WHERE project_status='Active'
+                  AND (outcome IN ($phO) OR stage IN ($phS)$closedAtClause)");
+            $stmt->execute(array_merge($closedOutcomes, $closedStages));
+            $results[] = ['ok', 'inquiries.project_status — backfilled Closed from legacy stage/outcome/closed_at ('.$stmt->rowCount().' rows) ✓'];
+        }
+    } catch (Exception $e) {
+        $results[] = ['err', 'inquiries.project_status backfill — ERROR: '.$e->getMessage()];
     }
 
     // One internal inquiry per slot per day (NULLs allowed for Client Project).
@@ -424,6 +454,14 @@ function sp_run_schema_update(PDO $pdo): array {
         $results[] = ['ok', 'leave_requests.days — DECIMAL(4,1) for half-day ✓'];
     } catch (Exception $e) {
         $results[] = ['err', 'leave_requests.days — ERROR: '.$e->getMessage()];
+    }
+
+    // Final Updated Status can be longer than a short reason line.
+    try {
+        $pdo->exec('ALTER TABLE inquiries MODIFY outcome_reason TEXT NULL');
+        $results[] = ['ok', 'inquiries.outcome_reason — TEXT for Final Updated Status ✓'];
+    } catch (Exception $e) {
+        $results[] = ['err', 'inquiries.outcome_reason TEXT — ERROR: '.$e->getMessage()];
     }
     $results[] = ['ok', 'leave types — Casual Leave, Half Day, Sick Leave, Emergency Leave, WFH ✓'];
 
@@ -583,6 +621,101 @@ function sp_run_schema_update(PDO $pdo): array {
         }
     } catch (Exception $e) {
         $results[] = ['err', 'project_categories seed — ERROR: '.$e->getMessage()];
+    }
+
+    // ── Messages: multi-file attachments (TEXT), groups, reply / edit / soft-delete ──
+    // Keep in sync with MessageRepository::ensureSchema(). Safe on live; no data wipe.
+    try {
+        $col = $pdo->query("SHOW COLUMNS FROM messages LIKE 'attachment'")->fetch(PDO::FETCH_ASSOC);
+        $type = strtolower((string)($col['Type'] ?? ''));
+        if ($col && str_starts_with($type, 'varchar')) {
+            $pdo->exec('ALTER TABLE messages MODIFY COLUMN attachment TEXT NULL');
+            $results[] = ['ok', 'messages.attachment — widened to TEXT (multi-file JSON) ✓'];
+        } else {
+            $results[] = ['skip', 'messages.attachment — already TEXT or missing, skipped'];
+        }
+    } catch (Exception $e) {
+        $results[] = ['err', 'messages.attachment TEXT — ERROR: '.$e->getMessage()];
+    }
+
+    try {
+        $pdo->exec("CREATE TABLE IF NOT EXISTS chat_groups (
+            id         INT AUTO_INCREMENT PRIMARY KEY,
+            name       VARCHAR(120) NOT NULL,
+            created_by INT NOT NULL,
+            created_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP
+        ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci");
+        $results[] = ['ok', 'chat_groups — table ready ✓'];
+    } catch (Exception $e) {
+        $results[] = ['err', 'chat_groups — ERROR: '.$e->getMessage()];
+    }
+
+    try {
+        $pdo->exec("CREATE TABLE IF NOT EXISTS chat_group_members (
+            group_id              INT NOT NULL,
+            account_id            INT NOT NULL,
+            joined_at             TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP,
+            last_read_message_id  INT NOT NULL DEFAULT 0,
+            PRIMARY KEY (group_id, account_id),
+            INDEX idx_member_account (account_id)
+        ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci");
+        $results[] = ['ok', 'chat_group_members — table ready ✓'];
+    } catch (Exception $e) {
+        $results[] = ['err', 'chat_group_members — ERROR: '.$e->getMessage()];
+    }
+
+    try {
+        $pdo->exec("CREATE TABLE IF NOT EXISTS group_messages (
+            id         INT AUTO_INCREMENT PRIMARY KEY,
+            group_id   INT NOT NULL,
+            sender_id  INT NOT NULL,
+            body       TEXT NOT NULL,
+            attachment TEXT NULL,
+            created_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP,
+            INDEX idx_group_thread (group_id, id)
+        ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci");
+        $results[] = ['ok', 'group_messages — table ready ✓'];
+    } catch (Exception $e) {
+        $results[] = ['err', 'group_messages — ERROR: '.$e->getMessage()];
+    }
+
+    $groupMsgCols = [
+        ['column' => 'reply_to_id', 'sql' => "ALTER TABLE group_messages ADD COLUMN reply_to_id INT NULL AFTER attachment"],
+        ['column' => 'edited_at',   'sql' => "ALTER TABLE group_messages ADD COLUMN edited_at TIMESTAMP NULL DEFAULT NULL"],
+        ['column' => 'deleted_at',  'sql' => "ALTER TABLE group_messages ADD COLUMN deleted_at TIMESTAMP NULL DEFAULT NULL"],
+    ];
+    foreach ($groupMsgCols as $m) {
+        $check = $pdo->prepare(
+            "SELECT COUNT(*) FROM information_schema.COLUMNS
+             WHERE TABLE_SCHEMA=DATABASE() AND TABLE_NAME='group_messages' AND COLUMN_NAME=?"
+        );
+        $check->execute([$m['column']]);
+        if ((int)$check->fetchColumn() > 0) {
+            $results[] = ['skip', 'group_messages.'.$m['column'].' — already exists, skipped'];
+            continue;
+        }
+        try {
+            $pdo->exec($m['sql']);
+            $results[] = ['ok', 'group_messages.'.$m['column'].' — added ✓'];
+        } catch (Exception $e) {
+            $results[] = ['err', 'group_messages.'.$m['column'].' — ERROR: '.$e->getMessage()];
+        }
+    }
+
+    // Mark schema current so repository ensureSchema() skips DDL on every poll.
+    try {
+        $autoload = dirname(__DIR__) . '/app/Bootstrap/autoload.php';
+        if (!class_exists(\App\Support\SchemaGuard::class) && is_file($autoload)) {
+            require_once $autoload;
+        }
+        if (class_exists(\App\Support\SchemaGuard::class)) {
+            \App\Support\SchemaGuard::lock();
+            $results[] = ['ok', 'schema lock — version '.\App\Support\SchemaGuard::VERSION.' marked current ✓'];
+        } else {
+            $results[] = ['skip', 'schema lock — SchemaGuard not available, skipped'];
+        }
+    } catch (Throwable $e) {
+        $results[] = ['err', 'schema lock — ERROR: '.$e->getMessage()];
     }
 
     return $results;

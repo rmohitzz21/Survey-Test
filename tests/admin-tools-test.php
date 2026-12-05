@@ -61,22 +61,25 @@ $hist = (int)$pdo->query("SELECT COUNT(*) FROM stage_history WHERE inquiry_id='S
 assert_true($hist === 1, 'clear_overdue writes stage history');
 
 // ── Source wiring: tools call shared helpers (no drift) ──────────────────────
-$admin = file_get_contents($root.'/admin/index.php');
+$admin = file_get_contents($root.'/public/admin/index.php');
 assert_true(str_contains($admin, 'resolve_inquiry_id('), 'admin resolves short/full ids');
 assert_true(str_contains($admin, 'clear_inquiry_overdue('), 'admin uses shared clear_overdue');
 assert_true(str_contains($admin, 'delete_inquiry_cascade('), 'admin uses shared delete cascade');
 assert_true(str_contains($admin, 'is_closed_inquiry('), 'admin still uses shared closed definition');
 
-foreach (['clear-overdue.php', 'delete-inquiry.php', 'update-due-date.php'] as $f) {
+foreach (['public/clear-overdue.php', 'public/delete-inquiry.php', 'public/update-due-date.php'] as $f) {
     $src = file_get_contents($root.'/'.$f);
     assert_true(str_contains($src, 'resolve_inquiry_id('), "$f resolves short/full ids");
 }
-assert_true(str_contains(file_get_contents($root.'/clear-overdue.php'), 'clear_inquiry_overdue('),
+assert_true(str_contains(file_get_contents($root.'/public/clear-overdue.php'), 'clear_inquiry_overdue('),
     'clear-overdue.php uses shared closer');
-assert_true(str_contains(file_get_contents($root.'/delete-inquiry.php'), 'delete_inquiry_cascade('),
+assert_true(str_contains(file_get_contents($root.'/public/delete-inquiry.php'), 'delete_inquiry_cascade('),
     'delete-inquiry.php uses shared cascade');
-assert_true(str_contains(file_get_contents($root.'/api/inquiry.php'), 'delete_inquiry_cascade('),
-    'api delete_inquiry uses shared cascade');
+assert_true(
+    str_contains(file_get_contents($root.'/app/Repositories/InquiryRepository.php'), 'delete_inquiry_cascade(')
+        || str_contains(file_get_contents($root.'/public/api/inquiry.php'), 'delete_inquiry_cascade('),
+    'api delete_inquiry uses shared cascade'
+);
 
 echo $fail ? "\n$fail failure(s)\n" : "\nall passed\n";
 exit($fail ? 1 : 0);

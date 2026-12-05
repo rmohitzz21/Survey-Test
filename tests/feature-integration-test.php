@@ -158,6 +158,7 @@ $create = http($adminJar, 'POST', "$BASE/api/inquiries.php", [
     'country' => 'India',
     'clientType' => 'New',
     'requirement' => 'Integration test inquiry — bathymetric survey.',
+    'emailSubject' => 'QA Integration — bathymetric survey',
     'dueDate' => date('d M Y', strtotime('+7 days')),
     'dueTime' => '18:00',
     'email' => 'qa.client@example.com',
@@ -342,6 +343,7 @@ $baseCreate = [
     'country' => 'India',
     'clientType' => 'New',
     'requirement' => 'QA create-time follow-up coverage.',
+    'emailSubject' => 'QA create-time follow-up coverage',
     'dueDate' => date('d M Y', strtotime('+5 days')),
     'dueTime' => '16:00',
     'email' => 'qa.followup@example.com',
@@ -516,6 +518,9 @@ $send = http($adminJar, 'POST', "$BASE/api/messages.php", [
     'body' => 'QA integration ping ' . time(),
 ]);
 ok('Send direct message', ($send['json']['ok'] ?? false) === true && !empty($send['json']['id']), $send['body']);
+// Removed again in section 15 — this test used to leave one ping behind on every
+// run, and 41 of them had piled up in the real messages table since September.
+$qaMessageId = (int)($send['json']['id'] ?? 0);
 
 $thread = http($adminJar, 'GET', "$BASE/api/messages.php?action=thread&withId=$memberId");
 ok('Load message thread', ($thread['json']['ok'] ?? false) === true && count($thread['json']['data'] ?? []) >= 1);
@@ -683,7 +688,7 @@ ok('Member cannot edit announcement', $annMemEdit['code'] === 403 || ($annMemEdi
 
 // ── 12. Reports page (Tracking removed — volume/KPIs live on Reports) ────────
 echo "\n12. Reports\n";
-$rpt = http($adminJar, 'GET', "$BASE/reports-view.php");
+$rpt = http($adminJar, 'GET', "$BASE/reports.php");
 ok('Reports view loads for admin', $rpt['code'] === 200 && (stripos($rpt['body'], 'Team') !== false || stripos($rpt['body'], 'Reports') !== false || strlen($rpt['body']) > 500), 'len=' . strlen($rpt['body']));
 ok('Reports has people directory / view report',
     stripos($rpt['body'], 'View report') !== false
@@ -703,7 +708,7 @@ ok('Reports summary strip has overdue/pending focus metrics',
     && stripos($rpt['body'], '11:30') !== false,
     'missing focus metrics');
 
-$rptMem = http($memberJar, 'GET', "$BASE/reports-view.php");
+$rptMem = http($memberJar, 'GET', "$BASE/reports.php");
 ok('Reports view does not 500 for member', $rptMem['code'] !== 500, 'code=' . $rptMem['code']);
 ok('Tracking page is gone', !is_file(__DIR__ . '/../tracking-view.php'));
 
@@ -712,11 +717,13 @@ echo "\n13. Dashboard / index SSR\n";
 $idx = http($adminJar, 'GET', "$BASE/index.php");
 ok('Index loads when authenticated', $idx['code'] === 200 && strlen($idx['body']) > 5000, 'len=' . strlen($idx['body']) . ' code=' . $idx['code']);
 ok('Index embeds Alpine state', stripos($idx['body'], 'x-data') !== false || stripos($idx['body'], 'inquiries') !== false);
+$cal = http($adminJar, 'GET', "$BASE/calendar.php");
 ok('Calendar has yearly leave manager (admin)',
-    stripos($idx['body'], 'Yearly leave') !== false
-    && stripos($idx['body'], 'holManageOpen') !== false
-    && stripos($idx['body'], 'is-sunday') !== false
-    && stripos($idx['body'], 'cal-row') !== false,
+    $cal['code'] === 200
+    && stripos($cal['body'], 'Yearly leave') !== false
+    && stripos($cal['body'], 'holManageOpen') !== false
+    && stripos($cal['body'], 'is-sunday') !== false
+    && stripos($cal['body'], 'cal-row') !== false,
     'missing calendar holiday UI');
 
 $hol = http($adminJar, 'GET', "$BASE/api/holidays.php?action=list&year=2026");
@@ -787,6 +794,14 @@ $delUser = http($adminJar, 'POST', "$BASE/api/accounts.php", [
     'id' => $pendingId,
 ]);
 ok('Cleanup pending QA user', ($delUser['json']['ok'] ?? false) === true || $delUser['code'] === 200, $delUser['body']);
+
+if ($qaMessageId > 0) {
+    $delMsg = http($adminJar, 'POST', "$BASE/api/messages.php", [
+        'action' => 'deleteMessage',
+        'msgId'  => $qaMessageId,
+    ]);
+    ok('Cleanup QA ping message', ($delMsg['json']['ok'] ?? false) === true, $delMsg['body']);
+}
 
 // ── Summary ──────────────────────────────────────────────────────────────────
 echo "\n=== SUMMARY ===\n";

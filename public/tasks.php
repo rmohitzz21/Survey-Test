@@ -1,0 +1,8 @@
+<?php
+/**
+ * Portal entry — tasks.
+ * Phase 3: lives under public/; app code stays outside the web root.
+ */
+require_once dirname(__DIR__) . '/app/Bootstrap/paths.php';
+$spPage = 'tasks';
+require SP_ROOT . '/includes/portal/render.php';

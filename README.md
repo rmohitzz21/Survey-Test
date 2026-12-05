@@ -6,7 +6,7 @@ Internal inquiry and task workflow portal for Survey Pacific (IST). Staff manage
 
 - **PHP** (XAMPP / Apache) with session auth and CSRF
 - **MySQL** (local: `sp_work` when `SP_APP_ENV=local`)
-- **Alpine.js** UI primarily in `index.php`
+- **Alpine.js** multi-page portal (`index.php` = Dashboard; other pages are thin entries under the project root)
 - **CSS** via `assets/app.css` (Tailwind build) plus `assets/css/portal.css` and related stylesheets
 
 No Composer app framework and no root React/Vite app. Node is optional (Tailwind rebuild, JS unit scripts, Playwright).
@@ -52,18 +52,22 @@ Full commands and credential notes: **[docs/TESTING.md](docs/TESTING.md)**.
 
 | Path | Role |
 |------|------|
-| `index.php`, `login.php` | Main portal and login |
-| `api/` | JSON APIs |
-| `includes/` | Auth, DB, helpers (not web-served) |
-| `assets/` | CSS/JS served to the browser |
-| `admin/` | Master Admin tools UI |
+| `public/` | Web root — portal entries, `api/`, `assets/`, `admin/` |
+| `app/Bootstrap/` | Path constants + PSR-4 autoload (`SP_ROOT`) |
+| `app/Controllers/` | Thin HTTP adapters (16 verticals through Phase 14, incl. Auth) |
+| `app/Middleware/` | Shared JSON API gate (session / auth / CSRF) |
+| `app/Policies|Repositories|Services/` | Domain layer (Inquiry → Auth) |
+| `views/` | Page markup partials (HTTP denied) |
+| `includes/portal/` | Shared shell, nav, page-scoped modals/boot, Alpine app |
+| `includes/` | Auth, DB, helpers (HTTP denied) |
+| `uploads/` / `storage/` | Files / sessions (HTTP denied; not for Git commits) |
 | `tests/` | CLI tests + `tests/browser` Playwright |
-| `docs/` | Developer documentation |
-| `uploads/` / `storage/` | Files / sessions (not for Git commits) |
+| `docs/` | Developer documentation (Phase 3–14 notes) |
+| `composer.json` | PSR-4 `App\\` → `app/` |
 
 ## Security notes
 
 - Never commit `.env` or real passwords.
 - Keep separate DB credentials for local / UAT / production.
 - Mutating APIs expect CSRF (`X-CSRF-Token`); session expiry on `api/` 401 is handled by `assets/js/fetch-session-guard.js`.
-- Rely on `.htaccess` (and Apache `AllowOverride`) to keep `/includes/`, `/scripts/`, `/tests/`, `/storage/`, and direct `/uploads/` closed.
+- Prefer DocumentRoot = `public/`. Until then, root `.htaccess` rewrites into `public/` and denies `/app/`, `/includes/`, `/views/`, `/scripts/`, `/tests/`, `/storage/`, `/uploads/`.

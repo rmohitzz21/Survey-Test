@@ -8,11 +8,15 @@ How the portal’s PHP pages, JSON APIs, shared helpers, frontend assets, and au
 Browser
   │
   ├─ GET login.php  → Alpine loginApp() → POST api/login.php → session + csrf
-  │                      └─ redirect → index.php
+  │                      └─ redirect → index.php (Dashboard)
   │
-  ├─ GET index.php
-  │     require_auth → load_inquiries / load_accounts / … (PHP)
-  │     HTML + Alpine x-data="spApp()" seeded with PHP <?= json_encode(...) ?>
+  ├─ GET index.php | leave.php | messages.php | …
+  │     $spPage = '…'
+  │     includes/portal/render.php
+  │       → boot.php (require_auth, data load, role gates)
+  │       → head + nav + topbar
+  │       → views/<page>.php
+  │       → modals + icons + app-script.php (Alpine spApp)
   │     assets: app.css, dark-mode, mobile-polish, portal.css
   │     assets/js/fetch-session-guard.js (patches window.fetch)
   │     Alpine (CDN) + Flatpickr + DOMPurify + Chart.js
@@ -22,13 +26,15 @@ Browser
         → json_response([...])
 ```
 
-## Portal page (`index.php`)
+## Portal pages (multi-page)
 
-1. Starts output buffering, loads `includes/auth.php`, `db.php`, `functions.php`.
-2. `sp_session_start()` then `require_auth('login.php')` — unauthenticated users get **302** to login.
-3. Server-side data load: `load_inquiries($pdo, $user)`, `load_accounts`, follow-ups, warning counts, etc.
-4. Renders one large HTML document. UI state lives in Alpine `spApp()` defined in an inline `<script>` near the bottom.
-5. That script is **not** fully static JS: it embeds PHP (`ALL_STAGES`, `window.__spCsrf = …`, initial `inquiries`, `currentUser`, …).
+1. Each root entry sets `$spPage` and requires `includes/portal/render.php`.
+2. `boot.php` runs `sp_session_start()` + `require_auth('login.php')` — unauthenticated users get **302** to login.
+3. Page registry (`pages.php`) enforces `staff_only` / `admin_only` and maps to a view file under `views/` (HTTP denied).
+4. Shared Alpine `spApp()` lives in `includes/portal/app-script.php` and is seeded with PHP (`inquiries`, CSRF, `$spPage`, …).
+5. Sidebar uses real `<a href>` links; cross-page JS navigation uses `spGoPage(name, query)` from `assets/js/sp-core.js`.
+6. Phase 2: each page declares `boot` + `modals` in `pages.php` — heavy inquiry graphs and modal packs load only when needed; Chart.js only on Reports.
+7. Compatibility: `index.php?inq=ID` redirects to `inquiries.php?inq=ID`.
 
 Session expiry on API calls: `assets/js/fetch-session-guard.js` wraps `fetch`; if an `api/` response is **401**, the browser navigates to `login.php?expired=1`.
 
@@ -57,16 +63,18 @@ Example: `api/ping.php` is a light poll used by the portal to refresh badges and
 - **`auth.php`**: `current_user()`, `is_admin()`, `is_master_admin()`, `csrf_token()`, `require_csrf()`, session cookie flags via `sp_is_https()`.
 - **`db.php`**: environment gate. For `SP_APP_ENV=local`, DB is hard-wired to `localhost` / `sp_work` / `root` / empty password and **ignores** `SP_DB_*`. UAT/production require all four `SP_DB_*` values.
 - **`functions.php`**: domain logic shared by pages and APIs (inquiry loading, closed/complete rules, leave notice window, upload checks, notifications).
+- **`portal/`**: multi-page shell (boot, nav, modals, Alpine script).
 
 ## Frontend ↔ backend contract
 
 | Mechanism | Detail |
 |-----------|--------|
-| Session cookie | Set on login; required for `index.php` and APIs |
+| Session cookie | Set on login; required for portal pages and APIs |
 | CSRF | `window.__spCsrf` from PHP or refreshed via login/ping JSON; sent as `X-CSRF-Token` |
 | JSON APIs | `Content-Type: application/json` for most POSTs |
 | Polling | `api/ping.php` drives refresh decisions in Alpine |
 | Files | Upload through API helpers; download through `api/serve.php` when authenticated |
+| Page nav | Root PHP entries + `spGoPage()` / sidebar hrefs |
 
 Do not bypass CSRF in new mutating endpoints. Do not serve upload binaries as static public files.
 
@@ -77,10 +85,10 @@ Do not bypass CSRF in new mutating endpoints. Do not serve upload binaries as st
 | Master Admin | Full admin + utilities such as `demo-data.php` / `fix-today-due.php` via `require_utility_master_admin` |
 | Admin | Staff admin (accounts, leave decisions, etc.) |
 | Member | Staff member workflows |
-| Client | Restricted; many staff APIs use `require_staff_json()` |
+| Client | Restricted; many staff APIs use `require_staff_json()`; team pages redirect to Dashboard |
 
-Exact checks live in each API file and in `is_admin()` / `is_master_admin()`.
+Exact checks live in each API file, `pages.php` gates, and `is_admin()` / `is_master_admin()`.
 
-## Companion pages
+## Companion / ops pages
 
-`reports-view.php`, `teams-view.php`, `reminder.php`, `manage-user.php`, and `admin/index.php` are separate PHP entry points that share the same auth/DB stack. The primary day-to-day UI remains `index.php`.
+`manage-user.php`, `reminder.php` (legacy), `admin/index.php`, and Master Admin utilities share the same auth/DB stack. Day-to-day UI is the multi-page portal (`index.php` Dashboard + sibling entries).

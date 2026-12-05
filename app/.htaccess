@@ -1,0 +1,7 @@
+# App code must never be web-served (defense in depth; root rewrite also denies /app/).
+Require all denied
+<IfModule !mod_authz_core.c>
+Order deny,allow
+Deny from all
+</IfModule>
+Options -Indexes

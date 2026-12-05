@@ -63,16 +63,20 @@ eq(can_view_user_data($pdo, ['name'=>'HR User','role'=>'Member'], 'HR User'), tr
 eq(can_view_user_data($pdo, ['name'=>'X','role'=>'Admin'], 'Anyone'), true, 'Admin always allowed');
 
 // Source wiring
-$admin = file_get_contents($root.'/admin/index.php');
+$admin = file_get_contents($root.'/public/admin/index.php');
 assert_true(str_contains($admin, 'save_view_grants'), 'admin UI saves view grants');
 assert_true(str_contains($admin, 'Manage Role'), 'admin UI exposes Manage Role');
 assert_true(str_contains(file_get_contents($root.'/includes/functions.php'), 'view_grant_subjects'), 'load path uses grants');
-assert_true(str_contains(file_get_contents($root.'/api/accounts.php'), 'save_view_grants'), 'API exposes save_view_grants');
+assert_true(
+    str_contains(file_get_contents($root.'/app/Services/AccountService.php'), 'save_view_grants')
+        || str_contains(file_get_contents($root.'/public/api/accounts.php'), 'save_view_grants'),
+    'API exposes save_view_grants'
+);
 
-$idx = file_get_contents($root.'/index.php');
-assert_true(str_contains($idx, 'calUserOptions'), 'calendar exposes calUserOptions for grant holders');
-assert_true(str_contains($idx, 'canFilterEmployees'), 'calendar picker gated by canFilterEmployees (admin + grants)');
-assert_true(preg_match('/cal-month-bar-right[\s\S]*canFilterEmployees/', $idx) === 1, 'calendar user picker shown for grant holders');
+$cal = file_get_contents($root.'/views/calendar.php') . file_get_contents($root.'/includes/portal/app-script.php') . file_get_contents($root.'/includes/portal/boot.php');
+assert_true(str_contains($cal, 'calUserOptions'), 'calendar exposes calUserOptions for grant holders');
+assert_true(str_contains($cal, 'canFilterEmployees'), 'calendar picker gated by canFilterEmployees (admin + grants)');
+assert_true(preg_match('/cal-month-bar-right[\s\S]*canFilterEmployees/', $cal) === 1, 'calendar user picker shown for grant holders');
 
 echo $fail ? "\n$fail failure(s)\n" : "\nall passed\n";
 exit($fail ? 1 : 0);

@@ -16,19 +16,27 @@ function assert_true($cond, string $msg): void {
 echo "resources-test\n";
 $root = dirname(__DIR__);
 
-// ── Write actions must be admin-gated ────────────────────────────────────────
-$api = file_get_contents($root.'/api/resources.php');
+// ── Write actions must be admin-gated (Service + thin JsonApiGate entry) ─────
+$api = file_get_contents($root.'/public/api/resources.php');
+$svc = file_get_contents($root.'/app/Services/ResourceService.php');
 foreach (['upload', 'rename', 'delete'] as $act) {
-    $seg = strstr($api, "\$action === '$act'");
-    $seg = $seg === false ? '' : substr($seg, 0, 300);
-    assert_true(str_contains($seg, 'is_admin()'), "action '$act' is gated on is_admin()");
+    assert_true(
+        str_contains($svc, "case '$act'") && str_contains($svc, 'canManage($user)'),
+        "action '$act' is gated on is_admin()"
+    );
 }
-assert_true(str_contains($api, 'require_auth_json()'), 'listing requires a signed-in user');
+assert_true(
+    str_contains($api, 'JsonApiGate::auth()') || str_contains($api, 'require_auth_json()'),
+    'listing requires a signed-in user'
+);
 assert_true(!str_contains($api, 'require_staff_json()'), 'clients are not blocked from reading the library');
-assert_true(str_contains($api, 'require_csrf'), 'POSTs require a CSRF token');
+assert_true(
+    str_contains($api, 'JsonApiGate::auth()') || str_contains($api, 'require_csrf'),
+    'POSTs require a CSRF token'
+);
 
 // ── Upload validation is the shared one, not a copy ──────────────────────────
-$upload = file_get_contents($root.'/api/upload.php');
+$upload = file_get_contents($root.'/public/api/upload.php');
 assert_true(!str_contains($upload, 'function sp_upload_ok'),
     'sp_upload_ok lives in includes/functions.php only (no duplicate in upload.php)');
 require_once $root.'/includes/functions.php';
@@ -47,7 +55,7 @@ $files['error'] = [UPLOAD_ERR_INI_SIZE];
 assert_true(sp_upload_ok($files, 0, $allowed, 10*1024*1024) === null, 'a PHP upload error is rejected');
 
 // ── Inline preview must never render script-bearing types ────────────────────
-$serve = file_get_contents($root.'/api/serve.php');
+$serve = file_get_contents($root.'/public/api/serve.php');
 $viewable = strstr($serve, '$viewable');
 $viewable = $viewable === false ? '' : substr($viewable, 0, 200);
 assert_true(str_contains($viewable, 'application/pdf'), 'PDFs preview inline');
@@ -63,12 +71,14 @@ assert_true(str_contains(file_get_contents($root.'/includes/schema-update.php'),
     'CREATE TABLE IF NOT EXISTS resources'), 'migrate.php creates the resources table');
 assert_true(is_dir($root.'/uploads/resources'), 'uploads/resources exists');
 
-// ── Alpine wiring in index.php ───────────────────────────────────────────────
-$idx = file_get_contents($root.'/index.php');
+// ── Alpine / portal wiring for Resources ─────────────────────────────────────
+$portal = file_get_contents($root.'/includes/portal/nav.php')
+    . file_get_contents($root.'/includes/portal/app-script.php')
+    . file_get_contents($root.'/views/resources.php');
 foreach (["\$navBtn('resources'", "view==='resources'", 'loadResources()',
           'uploadResources()', 'deleteResource(', 'get filteredResources()',
-          "resources:'Resources'"] as $needle) {
-    assert_true(str_contains($idx, $needle), "index.php wires up: $needle");
+          "resources:'Company Document'"] as $needle) {
+    assert_true(str_contains($portal, $needle), "portal wires up: $needle");
 }
 
 echo $fail ? "\n$fail failure(s)\n" : "\nall passed\n";

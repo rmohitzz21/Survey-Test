@@ -1,0 +1,14 @@
+{
+  "detector": {
+    "ignoreRules": [],
+    "ignoreFiles": [],
+    "ignoreValues": [
+      {
+        "rule": "overused-font",
+        "value": "inter",
+        "createdAt": "2026-12-03T06:33:24.539Z",
+        "reason": "Pre-existing project-wide brand typeface, not a choice made this session: present in portal.css at HEAD (commit 92a58dd) and loaded deliberately in includes/portal/head.php with preconnect + an explicit 400-900 weight subset, plus an inline font-family on body. Not user-confirmed; flagged to the user to revisit if they want a different face."
+      }
+    ]
+  }
+}

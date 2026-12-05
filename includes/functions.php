@@ -133,15 +133,30 @@ function due_ts(?string $date, ?string $time = null): ?int {
 
 // ─── Closed / late ───────────────────────────────────────────────────────────
 
-// 'Project Lost' is the current name for what legacy rows call 'Lost' — both close the inquiry,
-// a lost project is not open work. The Ownership Status picker in the stage-update modal offers
-// exactly the outcomes listed here, so the picker and the reports cannot drift apart.
+// Legacy stage/outcome closed lists (still used when project_status is absent on old rows).
 const CLOSED_OUTCOMES = ['Payment Received','Inquiry Closed','Completed','Project Lost','Lost','Cancelled'];
 const CLOSED_STAGES   = ['Payment Received','Project Closed','Proposal Lost','Closure','Cancelled'];
 
-function is_closed_inquiry(?string $stage, ?string $outcome): bool {
+/** Canonical project status values (dashboard + inquiry UI). */
+const PROJECT_STATUSES = ['Active', 'Hold', 'Closed', 'Invoiced'];
+/** Statuses that count as closed for overdue/stats (not open work). */
+const CLOSED_PROJECT_STATUSES = ['Closed', 'Invoiced'];
+
+/**
+ * Closed signal: project_status wins when set; otherwise legacy stage/outcome.
+ * @param string|null $projectStatus Active|Hold|Closed|Invoiced
+ */
+function is_closed_inquiry(?string $stage, ?string $outcome, ?string $projectStatus = null): bool {
+    if ($projectStatus !== null && $projectStatus !== '') {
+        return in_array($projectStatus, CLOSED_PROJECT_STATUSES, true);
+    }
     return in_array((string)$outcome, CLOSED_OUTCOMES, true)
         || in_array((string)$stage,   CLOSED_STAGES,   true);
+}
+
+function normalize_project_status(?string $status): string {
+    $s = trim((string)$status);
+    return in_array($s, PROJECT_STATUSES, true) ? $s : 'Active';
 }
 
 // Finishing an inquiry successfully requires its tasks to be finished too. Losing or cancelling
@@ -410,7 +425,9 @@ function load_inquiries(PDO $pdo, ?array $user = null): array {
     // inquiry is not work anyone still owes, so it must never read as overdue.
     $closedIds = [];
     foreach ($inqs as $i) {
-        if (is_closed_inquiry($i['stage'], $i['outcome'])) $closedIds[$i['id']] = true;
+        if (is_closed_inquiry($i['stage'] ?? '', $i['outcome'] ?? '', $i['project_status'] ?? null)) {
+            $closedIds[$i['id']] = true;
+        }
     }
 
     $stepsBy = [];
@@ -436,6 +453,7 @@ function load_inquiries(PDO $pdo, ?array $user = null): array {
 
     foreach ($inqs as &$inq) {
         $inq['is_new'] = (bool)$inq['is_new'];
+        $inq['project_status'] = normalize_project_status($inq['project_status'] ?? null);
         $dueTs = due_ts($inq['due_date'], $inq['due_time'] ?? null);
         // overdue computed here — not stored in DB
         $inq['overdue'] = ($dueTs !== null && $dueTs < $now && !isset($closedIds[$inq['id']]));
@@ -641,10 +659,17 @@ function delete_inquiry_cascade(PDO $pdo, string $id, string $root): void {
 function clear_inquiry_overdue(PDO $pdo, string $id, string $byUser = 'Admin'): void {
     // Bind closed_at from PHP so MySQL and SQLite test stubs both work.
     $now = date('Y-m-d H:i:s');
-    $pdo->prepare(
-        "UPDATE inquiries SET stage='Closure', outcome='Inquiry Closed',
-         closed_at=COALESCE(closed_at, ?) WHERE id=?"
-    )->execute([$now, $id]);
+    try {
+        $pdo->prepare(
+            "UPDATE inquiries SET stage='Closure', outcome='Inquiry Closed', project_status='Closed',
+             closed_at=COALESCE(closed_at, ?) WHERE id=?"
+        )->execute([$now, $id]);
+    } catch (Throwable $e) {
+        $pdo->prepare(
+            "UPDATE inquiries SET stage='Closure', outcome='Inquiry Closed',
+             closed_at=COALESCE(closed_at, ?) WHERE id=?"
+        )->execute([$now, $id]);
+    }
     try {
         $pdo->prepare(
             "INSERT INTO stage_history (inquiry_id,stage,outcome,by_user,date,remark)
@@ -684,3 +709,21 @@ function sp_upload_ok(array $files, int $i, array $allowed, int $maxBytes): ?str
     return $stem.'.'.$ext;
 }
 
+
+/**
+ * php.ini shorthand ("40M", "512K", "2G") → bytes.
+ * Used to tell the user the real attachment limit instead of letting PHP
+ * silently drop an oversized request.
+ */
+function sp_ini_bytes(string $key): int {
+    $raw = trim((string)ini_get($key));
+    if ($raw === '') return PHP_INT_MAX;          // unset/unlimited
+    $n = (int)$raw;
+    if ($n <= 0) return PHP_INT_MAX;              // "-1" = unlimited
+    switch (strtolower(substr($raw, -1))) {
+        case 'g': return $n * 1024 * 1024 * 1024;
+        case 'm': return $n * 1024 * 1024;
+        case 'k': return $n * 1024;
+        default:  return $n;
+    }
+}

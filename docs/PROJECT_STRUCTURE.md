@@ -6,53 +6,65 @@ Annotated map of the **tracked** application. Prefer this over guessing from fol
 
 ```text
 Survey-test/
-├── index.php              # Authenticated portal shell (PHP seed + Alpine UI)
-├── login.php              # Login / signup request UI
-├── manage-user.php        # User/account management UI (admin flows)
-├── reminder.php           # Reminder-oriented companion page
-├── reports-view.php       # Standalone reports page
-├── teams-view.php         # Standalone teams page
-├── demo-data.php          # Master Admin utility (demo seed/remove) — guarded
-├── fix-today-due.php      # Master Admin utility (due-date repair) — guarded
-├── migrate.php            # DB migrate entry (ops; treat carefully)
-├── db.sql                 # Schema reference dump
-├── .env.example           # Env template (placeholders only)
-├── .htaccess              # Apache deny rules for sensitive paths
-├── api/                   # JSON HTTP API endpoints
-├── includes/              # Shared PHP (auth, db, helpers) — not public
-├── admin/                 # Master Admin inquiry tools UI
-├── assets/
-│   ├── app.css            # Built Tailwind CSS
-│   ├── dark-mode.css
-│   ├── mobile-polish.css
-│   ├── css/portal.css     # Extracted portal chrome / calendar / Flatpickr skin
-│   ├── js/fetch-session-guard.js  # 401 → login.php?expired=1 for api/ fetch
-│   └── vendor/chart.umd.min.js
-├── src/input.css          # Tailwind source (optional rebuild)
-├── uploads/               # User files (gitignored binaries; HTTP listing denied)
-├── storage/               # Session files (gitignored)
-├── scripts/               # CLI / quarantined maintenance (HTTP denied)
-├── tests/                 # PHP/JS CLI tests + tests/browser Playwright
-└── docs/                  # Documentation (this folder)
+├── public/                # WEB ROOT (entries, api/, assets/, admin/)
+│   ├── index.php          # Dashboard entry
+│   ├── login.php
+│   ├── *.php              # Other portal + ops entries
+│   ├── api/
+│   ├── assets/
+│   └── admin/
+├── app/
+│   └── Bootstrap/         # paths.php + env/database/session adapters
+│   └── Middleware|Policies|Repositories|Services|Controllers|Views/  # Phase 4+ placeholders
+├── includes/              # Legacy PHP implementation (HTTP denied)
+│   └── portal/            # Multi-page shell
+├── views/                 # Portal page markup (HTTP denied)
+├── uploads/               # Filesystem only; HTTP denied; download via api/serve.php
+├── storage/               # Sessions + logs
+├── frontend/              # Future Vite/Tailwind source (placeholder)
+├── database/              # Future migrations (placeholder)
+├── bin/                   # Future CLI (placeholder)
+├── .htaccess              # Rewrite → public/; deny app/includes/views/…
+├── db.sql
+├── .env.example
+├── tests/
+└── docs/                  # See also docs/PHASE3_PUBLIC_APP.md
 ```
+
+## Portal multi-page model
+
+| Piece | Role |
+|-------|------|
+| Root `*.php` entries | Set `$spPage` then `require includes/portal/render.php` |
+| `includes/portal/pages.php` | Registry: href, view, title, gates, **boot** + **modals** packs |
+| `includes/portal/boot.php` | Auth + page-scoped data load (`inquiries` / follow-ups / client names) |
+| `includes/portal/nav.php` | Sidebar with real `<a href>` links |
+| `includes/portal/modals.php` | Loader for `includes/portal/modals/*` packs |
+| `includes/portal/app-script.php` | Shared Alpine `spApp()` (seeds from boot) |
+| `assets/js/sp-core.js` | `spHeaders` + `spGoPage` (static) |
+| `views/<page>.php` | Markup for that page only (not web-served) |
+
+`index.php` is **Dashboard only**. Deep links: `index.php?inq=…` redirects to `inquiries.php?inq=…`.
 
 ## Where to change common features
 
 | I want to… | Start here |
 |------------|------------|
-| Change portal layout / Alpine views | `index.php` (large single file); styles in `assets/css/portal.css`, `assets/mobile-polish.css`, `assets/dark-mode.css` |
+| Change portal layout / shell | `includes/portal/` (`nav.php`, `head.php`, `modals.php`, …) |
+| Change a page’s markup | `views/<name>.php` (e.g. `views/leave.php`) |
+| Change Alpine / client logic | `includes/portal/app-script.php` |
 | Change login UX | `login.php` |
 | Change inquiry list/create API | `api/inquiries.php` |
-| Change stage/steps/remarks/close | `api/inquiry.php` + helpers in `includes/functions.php` (`load_inquiries`, `is_closed_inquiry`, …) |
-| Change leave rules | `api/leave.php` + leave helpers in `includes/functions.php` (`leave_has_notice`, `LEAVE_*`) |
+| Change stage/steps/remarks/close | `api/inquiry.php` + helpers in `includes/functions.php` |
+| Change leave rules | `api/leave.php` + leave helpers in `includes/functions.php` |
 | Change auth / CSRF / session cookie | `includes/auth.php` |
 | Change DB connection / env rules | `includes/db.php`, `includes/env.php`, `.env.example` |
 | Change notifications content | `notify_user()` in `includes/functions.php` and call sites in APIs |
-| Change reports page | `reports-view.php` (+ Reports section inside `index.php`) |
-| Change teams page | `teams-view.php`, `api/teams.php` |
+| Change reports page | `views/reports.php` (+ reports logic in `app-script.php`) |
+| Change teams page | `views/teams.php`, `api/teams.php` |
 | Add/adjust CLI tests | `tests/*.php`, `tests/*.js` |
 | Add browser smoke coverage | `tests/browser/smoke.spec.js` |
-| Master Admin demo/repair tools | `demo-data.php`, `fix-today-due.php` (Master Admin + CSRF; demo refuses known prod DB name) |
+| Master Admin demo/repair tools | `demo-data.php`, `fix-today-due.php` |
 
 ## `api/` endpoints (tracked)
 
@@ -69,6 +81,7 @@ Survey-test/
 | `teams.php` / `warnings.php` / `notes.php` / `resources.php` | Team tools |
 | `categories.php` | Project categories |
 | `upload.php` / `serve.php` | Upload validation / authenticated download |
+| `admin-dashboard.php` | Admin live dashboard JSON |
 
 ## `includes/`
 
@@ -78,7 +91,12 @@ Survey-test/
 | `db.php` | Loads env; `SP_APP_ENV=local` → fixed `localhost`/`sp_work`; else requires `SP_DB_*` |
 | `env.php` | `.env` loading |
 | `functions.php` | Domain helpers (inquiries, leave, slots, uploads, …) |
+| `portal/*` | Multi-page portal shell |
 | `.htaccess` | Deny web access |
+
+## `views/`
+
+HTTP-denied page bodies included by the portal renderer. Do not link to `/views/` from the browser.
 
 ## `admin/`
 
@@ -102,3 +120,5 @@ Survey-test/
 ## Local-only files you may see
 
 Working trees sometimes contain **uncommitted** migrate/bootstrap helpers (e.g. `update-live-db.php`, `includes/schema-update.php`, `live-db-*.sql`). Treat them as held ops artifacts: do not assume they are part of the published app contract, and do not commit them unless your team explicitly decides to.
+
+`storage/index.monolith.bak.php` may exist as a pre-split backup of the old single-file portal (HTTP denied under `storage/`).

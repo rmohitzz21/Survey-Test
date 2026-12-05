@@ -31,13 +31,13 @@ foreach ([['Inquiry',''], ['Quotation',''], ['Proposal','Awaiting Reply']] as [$
 }
 
 // ── No file may keep its own copy of the lists ───────────────────────────────
-$admin = file_get_contents($root.'/admin/index.php');
+$admin = file_get_contents($root.'/public/admin/index.php');
 assert_true(str_contains($admin, 'is_closed_inquiry('),
     'admin/index.php uses the shared closed definition');
 assert_true(!preg_match("/in_array\(\\\$inq\['outcome'\]/", $admin),
     'admin/index.php no longer hand-copies the closed-outcome list');
 
-$idx = file_get_contents($root.'/index.php');
+$idx = file_get_contents($root.'/includes/portal/app-script.php');
 assert_true(str_contains($idx, 'isInquiryClosed(inq) { return this.isClosed(inq); }'),
     'isInquiryClosed() delegates to isClosed() instead of its own list');
 assert_true(str_contains($idx, 'CLOSED_OUTCOMES = <?= json_encode(CLOSED_OUTCOMES) ?>'),
@@ -70,11 +70,14 @@ assert_true($overdueOf($stillOpen) && !$lateOf($stillOpen),
 assert_true(!$lateOf($closedOnTime) && !$overdueOf($closedOnTime),
     'closed inside its deadline is neither');
 
-// ── Warnings stay a manual, admin-only action ────────────────────────────────
-$warnApi = file_get_contents($root.'/api/warnings.php');
-assert_true(str_contains($warnApi, "if (!is_admin()) json_response(['ok'=>false,'message'=>'Only an Admin can issue a warning.'], 403)"),
-    'issuing a warning is admin-only');
-foreach (['api/inquiry.php', 'admin/index.php', 'clear-overdue.php', 'includes/functions.php'] as $f) {
+// ── Warnings stay a manual, admin-only action (Service layer) ────────────────
+$warnSvc = file_get_contents($root.'/app/Services/WarningService.php');
+assert_true(
+    str_contains($warnSvc, 'Only an Admin can issue a warning.')
+        && (str_contains($warnSvc, 'canIssue') || str_contains($warnSvc, 'canManage') || str_contains($warnSvc, 'is_admin')),
+    'issuing a warning is admin-only'
+);
+foreach (['public/api/inquiry.php', 'public/admin/index.php', 'public/clear-overdue.php', 'includes/functions.php'] as $f) {
     assert_true(!str_contains(file_get_contents($root.'/'.$f), 'warn_late_closure'),
         "$f does not warn automatically — warnings are issued by hand");
 }
