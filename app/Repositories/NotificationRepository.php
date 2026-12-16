@@ -23,6 +23,18 @@ final class NotificationRepository
         return load_notifications($this->pdo, $accountId);
     }
 
+    // Called inside the sales transaction so failed or retried saves cannot leave alerts.
+    public function salesEvent(array $ids, string $title, string $body, bool $includeAdmins = false): void
+    {
+        $ids = array_unique(array_map('intval', $ids));
+        if (!$ids) return;
+        $marks = implode(',', array_fill(0, count($ids), '?'));
+        $admins = $includeAdmins ? " OR role IN ('Admin','Master Admin')" : '';
+        $this->pdo->prepare("INSERT INTO notifications (account_id,title,body)
+            SELECT id,?,? FROM accounts WHERE status='approved' AND role <> 'Client'
+            AND (id IN ($marks)$admins)")->execute([$title, $body, ...array_values($ids)]);
+    }
+
     public function markAllRead(int $accountId): void
     {
         $this->pdo->prepare('UPDATE notifications SET is_read=1 WHERE account_id=?')

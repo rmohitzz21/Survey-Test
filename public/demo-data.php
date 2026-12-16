@@ -66,6 +66,12 @@ $accStmt = $pdo->prepare("SELECT COUNT(*) FROM accounts WHERE email LIKE ?");
 $accStmt->execute(['%'.DEMO_MAIL]);
 $haveAcc = (int)$accStmt->fetchColumn();
 
+$salesReady = (int)$pdo->query("SELECT COUNT(*) FROM information_schema.tables
+    WHERE table_schema=DATABASE() AND table_name IN
+    ('companies','company_emails','company_services','sales_inquiries','sales_inquiry_assignees')")->fetchColumn() === 5;
+$demoCompanyFilter = "website LIKE 'https://seed-%.portal-demo.invalid' AND company_name LIKE '[Demo] %'";
+$haveCompanies = $salesReady ? (int)$pdo->query("SELECT COUNT(*) FROM companies WHERE $demoCompanyFilter")->fetchColumn() : 0;
+
 $msg = ''; $err = ''; $summary = null;
 
 // ─── Remove ──────────────────────────────────────────────────────────────────
@@ -78,12 +84,20 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && ($_POST['remove'] ?? '') === '1') {
     $delInq = $pdo->prepare("DELETE FROM inquiries WHERE id LIKE ?");
     $delInq->execute([DEMO_PREFIX.'%']);
     $n = $delInq->rowCount();
+    if ($salesReady) {
+        $pdo->exec("DELETE s FROM sales_inquiries s JOIN companies c ON c.id=s.company_id
+            WHERE c.website LIKE 'https://seed-%.portal-demo.invalid' AND s.client_request_id LIKE 'portal-demo-%'
+              AND NOT EXISTS (SELECT 1 FROM inquiries i WHERE i.source_sales_inquiry_id=s.id)");
+        $pdo->exec("DELETE FROM companies WHERE $demoCompanyFilter
+            AND NOT EXISTS (SELECT 1 FROM sales_inquiries s WHERE s.company_id=companies.id)");
+    }
     $delAcc = $pdo->prepare("DELETE FROM accounts WHERE email LIKE ?");
     $delAcc->execute(['%'.DEMO_MAIL]);
     $a = $delAcc->rowCount();
     $pdo->commit();
     $msg = "Removed $n demo inquiries and $a demo accounts. Nothing else was touched.";
     $have = 0; $haveAcc = 0;
+    $haveCompanies = $salesReady ? (int)$pdo->query("SELECT COUNT(*) FROM companies WHERE $demoCompanyFilter")->fetchColumn() : 0;
 }
 
 // ─── Seed ────────────────────────────────────────────────────────────────────
@@ -117,8 +131,8 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && ($_POST['confirm'] ?? '') === '1') 
     $insInq = $pdo->prepare(
         "INSERT INTO inquiries
          (id,date,inquiry_type,client,company,country,is_new,client_type,requirement,
-          created_by,current_owner,due_date,due_time,stage,outcome,closed_at,created_at)
-         VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)");
+          created_by,current_owner,due_date,due_time,stage,outcome,project_status,closed_at,created_at)
+         VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)");
     $insStep = $pdo->prepare(
         "INSERT INTO inquiry_steps
          (inquiry_id,assigned_by,assigned_to,instruction,status,completed_at,due,created_at)
@@ -187,7 +201,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && ($_POST['confirm'] ?? '') === '1') 
         $insInq->execute([
             $id,
             $created->format('Y-m-d'),                 // `date` is en-CA in the app
-            ($n % 7 === 0) ? 'Internal' : 'Client Project',
+            ($n % 7 === 0) ? 'Internal Usage' : 'Client Project',
             $client, $company, 'India',
             ($n % 5 === 0) ? 1 : 0,
             ($n % 3 === 0) ? 'Repeat' : 'New',
@@ -195,7 +209,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && ($_POST['confirm'] ?? '') === '1') 
             $creator, $owner,
             $due->format('d M Y'),                     // due_date is 'd M Y'
             '18:00',                                   // due_time is 24h 'HH:MM'
-            $stage, $outcome,
+            $stage, $outcome, $closedAt ? 'Closed' : 'Active',
             $closedAt ? $closedAt->format('Y-m-d H:i:s') : null,
             $created->setTime(mt_rand(9, 17), mt_rand(0, 59))->format('Y-m-d H:i:s'),
         ]);
@@ -245,6 +259,57 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && ($_POST['confirm'] ?? '') === '1') 
     $have = count($plan); $haveAcc = count($demoMembers);
     $msg = 'Demo data loaded. Open Reports (This Month) — every section below has rows to explore.';
   }
+}
+
+if ($_SERVER['REQUEST_METHOD'] === 'POST' && (($_POST['seed_sales'] ?? '') === '1'
+    || (($_POST['confirm'] ?? '') === '1' && $err === ''))) {
+    if (!$salesReady) {
+        $err = 'Apply the sales register migrations before loading Sales Team and New Inquiry samples.';
+    } elseif ($haveCompanies === 0) {
+        $actor = (int)(current_user()['id'] ?? 0);
+        $pdo->beginTransaction();
+        try {
+            $pdo->exec("UPDATE inquiries SET inquiry_type='Internal Usage'
+                WHERE id LIKE 'DEMO-%' AND inquiry_type='Internal'");
+            $pdo->exec("UPDATE inquiries SET project_status='Closed'
+                WHERE id LIKE 'DEMO-%' AND closed_at IS NOT NULL AND project_status='Active'");
+            $company = $pdo->prepare('INSERT INTO companies
+                (company_name,contact_role,website,contact_person,outreach_result,created_by_account_id,handled_by_account_id)
+                VALUES (?,?,?,?,?,?,?)');
+            $email = $pdo->prepare('INSERT INTO company_emails (company_id,email) VALUES (?,?)');
+            $service = $pdo->prepare('INSERT INTO company_services (company_id,service_name) VALUES (?,?)');
+            $sales = $pdo->prepare('INSERT INTO sales_inquiries
+                (company_id,created_by_account_id,handled_by_account_id,subject,requirement,result,received_on,due_date,client_request_id)
+                VALUES (?,?,?,?,?,?,CURRENT_DATE,DATE_ADD(CURRENT_DATE,INTERVAL 14 DAY),?)');
+            $assign = $pdo->prepare('INSERT INTO sales_inquiry_assignees (sales_inquiry_id,account_id,is_original) VALUES (?,?,1)');
+            $projects = $pdo->query("SELECT id FROM inquiries WHERE id LIKE 'DEMO-%' AND inquiry_type='Client Project'
+                AND source_sales_inquiry_id IS NULL ORDER BY id LIMIT 2")->fetchAll(PDO::FETCH_COLUMN);
+            $launch = $pdo->prepare('UPDATE inquiries SET source_sales_inquiry_id=?,company=?,email_subject=? WHERE id=?');
+            foreach (['Northbridge Research','Harbour Insights','Meridian Fieldwork','Oakline Panels'] as $i => $name) {
+                $name = '[Demo] '.$name;
+                $website = "https://seed-$i.portal-demo.invalid";
+                $company->execute([$name, $i % 2 === 0 ? 'Client' : 'Vendor', $website, 'Sample Contact',
+                    $i < 2 ? 'Email sent' : 'Not contacted', $actor, $actor]);
+                $companyId = (int)$pdo->lastInsertId();
+                $email->execute([$companyId, "research@seed-$i.portal-demo.invalid"]);
+                $service->execute([$companyId, 'Market Research']);
+                $projectId = $projects[$i] ?? null;
+                $subject = 'Demo survey feasibility for '.$name;
+                $sales->execute([$companyId,$actor,$actor,$subject,'Review audience, sample size and fieldwork timing.',
+                    $projectId ? 'PM assigned' : 'Open',"portal-demo-$i"]);
+                $salesId = (int)$pdo->lastInsertId();
+                $assign->execute([$salesId,$actor]);
+                if ($projectId) $launch->execute([$salesId,$name,$subject,$projectId]);
+            }
+            $pdo->commit();
+            $haveCompanies = 4;
+            $msg .= ' Added four demo companies and four sales inquiries.';
+        } catch (Throwable $e) {
+            $pdo->rollBack();
+            error_log('Demo sales seed failed: '.$e->getMessage());
+            $err = 'Could not load sales register sample data.';
+        }
+    }
 }
 
 $h = fn($s) => htmlspecialchars((string)$s, ENT_QUOTES, 'UTF-8');
@@ -324,7 +389,7 @@ $h = fn($s) => htmlspecialchars((string)$s, ENT_QUOTES, 'UTF-8');
 
   <div class="note">
     Currently loaded: <strong><?= $have ?></strong> demo inquiries,
-    <strong><?= $haveAcc ?></strong> demo accounts.<br>
+    <strong><?= $haveAcc ?></strong> demo accounts and <strong><?= $haveCompanies ?></strong> demo companies.<br>
     Database: <code><?= $h(DB_NAME) ?></code>
   </div>
 
@@ -332,9 +397,15 @@ $h = fn($s) => htmlspecialchars((string)$s, ENT_QUOTES, 'UTF-8');
     <form method="post">
       <input type="hidden" name="csrf" value="<?= htmlspecialchars($csrf, ENT_QUOTES, 'UTF-8') ?>">
       <input type="hidden" name="confirm" value="1">
-      <button class="go" type="submit">Load sample data for Reports</button>
+      <button class="go" type="submit">Add Dummy Data</button>
     </form>
   <?php else: ?>
+    <?php if ($salesReady && $haveCompanies === 0): ?>
+      <form method="post">
+        <input type="hidden" name="csrf" value="<?= htmlspecialchars($csrf, ENT_QUOTES, 'UTF-8') ?>">
+        <button class="go" name="seed_sales" value="1">Add Sales Team and New Inquiry samples</button>
+      </form>
+    <?php endif; ?>
     <div class="note warn">
       Demo members password: <code><?= $h(DEMO_PASSWORD) ?></code><br>
       Examples: <code>asha.mehta<?= $h(DEMO_MAIL) ?></code>,

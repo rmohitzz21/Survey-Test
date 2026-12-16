@@ -108,13 +108,13 @@
 
     <?php $navGroup('work', 'Work', 'layout-dashboard', $workBadgeExpr); ?>
     <?php $navBtn('dashboard', 'Dashboard', 'layout-dashboard'); ?>
-    <?php $navBtn('tasks', 'My Tasks', 'check-square'); ?>
+    <?php if (($user['role'] ?? '') !== 'Client') $navBtn('attendance', 'Attendance', 'clock'); ?>
     <?php $navBtn('calendar', 'Calendar', 'calendar'); ?>
     <?php $navBtn('reminders', 'Reminders', 'clock', $remindBadge === '0' ? null : $remindBadge); ?>
     <?php $navBtn('notes', 'My Diary', 'sticky-note'); ?>
     <?php $navBtn('resources', 'Company Document', 'folder'); ?>
-    <?php $navBtn('sales_team', 'Sales Team', 'users'); ?>
-    <?php $navBtn('new_inquiry', 'New Inquiry', 'mail'); ?>
+    <?php $navBtn('sales_team', 'Add Lead', 'users'); ?>
+    <?php $navBtn('new_inquiry', 'Add Inquiry', 'mail'); ?>
     <?php $navGroupEnd(); ?>
 
     <?php $navGroup('insight', 'Insight', 'bar-chart-2'); ?>

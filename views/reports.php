@@ -70,21 +70,22 @@
         </button>
       </div>
 
-      <div class="bg-white border border-[#E4E7EC] rounded-[12px] overflow-hidden" style="box-shadow:0 1px 4px rgba(7,29,43,0.04)">
-        <template x-if="rptPeople.length===0">
-          <div class="px-5 py-10 text-center text-[12px] text-[#667085]">No approved team members yet</div>
-        </template>
-        <template x-for="emp in rptPeople" :key="'rp-'+emp.name">
-          <div class="px-4 sm:px-5 py-3.5 flex items-center gap-3 border-b border-[#F2F4F7] last:border-0 hover:bg-[#F8FAFC] transition-colors">
-            <div class="w-9 h-9 rounded-full bg-[#1268F3] flex items-center justify-center text-white text-[12px] font-bold shrink-0"
-                 x-text="emp.name.charAt(0).toUpperCase()"></div>
-            <div class="min-w-0 flex-1 text-[13px] font-bold text-[#172B3A] truncate" x-text="emp.name"></div>
-            <button type="button" @click="openRptUser(emp.name)"
-                    class="text-[11px] font-bold px-3.5 py-2 rounded-[8px] bg-[#1268F3] text-white hover:bg-[#0f55d6] transition-colors whitespace-nowrap shrink-0">
-              View report
-            </button>
-          </div>
-        </template>
+      <div class="report-table-wrap">
+        <table class="report-table" aria-label="Team members">
+          <thead><tr><th scope="col">Team Member</th><th scope="col">Report</th></tr></thead>
+          <tbody>
+            <template x-if="rptPeople.length===0">
+              <tr><td colspan="2" class="report-empty">No approved team members yet</td></tr>
+            </template>
+            <template x-for="emp in rptPeople" :key="'rp-'+emp.name">
+              <tr>
+                <td x-text="emp.name"></td>
+                <td><button type="button" class="report-link" @click="openRptUser(emp.name)"
+                            :aria-label="'View report for ' + emp.name">View report</button></td>
+              </tr>
+            </template>
+          </tbody>
+        </table>
       </div>
     </div>
   </template>
@@ -130,55 +131,6 @@
                x-text="rptSummary.closeSample ? ('Avg close ' + rptSummary.avgCloseLabel) : (rptSummary.closed + ' closed in period')"></div>
         </div>
       </div>
-
-      <!-- Status guide so everyone report is readable at a glance -->
-      <div class="rounded-[12px] border border-[#E4E7EC] bg-white px-4 py-3.5 sm:px-5" style="box-shadow:0 1px 4px rgba(7,29,43,0.04)">
-        <div class="text-[12px] font-bold text-[#172B3A] mb-2.5">What each number means</div>
-        <div class="grid grid-cols-1 sm:grid-cols-2 gap-x-6 gap-y-2.5 text-[11px] leading-snug">
-          <div class="flex gap-2 min-w-0">
-            <span class="w-1.5 h-1.5 rounded-full bg-[#B42318] mt-1.5 shrink-0"></span>
-            <div><span class="font-bold text-[#B42318]">Overdue</span>
-              <span class="text-[#667085]"> — work is <span class="font-semibold text-[#344054]">still open</span> and the due date/time has already passed. Hours shown are how long it has been late.</span></div>
-          </div>
-          <div class="flex gap-2 min-w-0">
-            <span class="w-1.5 h-1.5 rounded-full bg-[#026AA2] mt-1.5 shrink-0"></span>
-            <div><span class="font-bold text-[#026AA2]">Pending</span>
-              <span class="text-[#667085]"> — work is <span class="font-semibold text-[#344054]">still open</span> and the due date has not passed yet (on track).</span></div>
-          </div>
-          <div class="flex gap-2 min-w-0">
-            <span class="w-1.5 h-1.5 rounded-full bg-[#B54708] mt-1.5 shrink-0"></span>
-            <div><span class="font-bold text-[#B54708]">Late closed</span>
-              <span class="text-[#667085]"> — work is <span class="font-semibold text-[#344054]">already closed</span>, but it was finished after the due date (miss stays on record).</span></div>
-          </div>
-          <div class="flex gap-2 min-w-0">
-            <span class="w-1.5 h-1.5 rounded-full bg-[#667085] mt-1.5 shrink-0"></span>
-            <div><span class="font-bold text-[#344054]">Internal late</span>
-              <span class="text-[#667085]"> — Internal Usage <span class="font-semibold text-[#344054]">created</span> at 11:30 AM or later (office 10:30 · should start before 11:30). Not about due date.</span></div>
-          </div>
-        </div>
-      </div>
-
-      <!-- Internal late list — only when there are late Internal creates -->
-      <template x-if="rptInternalLate.length">
-        <div class="bg-white border border-[#FEDF89] rounded-[12px] overflow-hidden" style="box-shadow:0 1px 4px rgba(7,29,43,0.04)">
-          <div class="px-5 py-3 border-b border-[#FEF0C7] bg-[#FFFAEB] flex flex-wrap items-center justify-between gap-2">
-            <div>
-              <div class="text-[13px] font-bold text-[#172B3A]">Internal Usage started after 11:30</div>
-              <div class="text-[11px] text-[#667085] mt-0.5">Office starts 10:30 AM · first create should be before 11:30 AM</div>
-            </div>
-            <span class="text-[11px] font-bold tabular-nums text-[#B54708]"
-                  x-text="rptInternalLate.length"></span>
-          </div>
-          <template x-for="r in rptInternalLate" :key="'il-'+r.i.id">
-            <div class="px-5 py-2.5 flex items-center gap-3 border-b border-[#F2F4F7] last:border-0">
-              <button type="button" @click="rptOpenInquiry(r.i)"
-                      class="text-[12px] font-semibold text-[#172B3A] hover:text-[#1268F3] hover:underline truncate text-left flex-1 min-w-0"
-                      x-text="(r.i.client||('Inquiry #'+r.i.id))+(r.i.company?' · '+r.i.company:'')"></button>
-              <div class="text-[11px] font-bold text-[#B54708] tabular-nums shrink-0" x-text="r.createdLabel"></div>
-            </div>
-          </template>
-        </div>
-      </template>
 
       <!-- Performance pie + volume -->
       <div class="grid grid-cols-1 lg:grid-cols-5 gap-4">
@@ -268,34 +220,28 @@
               </select>
             </label>
           </div>
-          <div class="overflow-x-auto" style="-webkit-overflow-scrolling:touch">
-            <table class="w-full text-[11px]" style="min-width:920px">
+          <div class="report-table-wrap">
+            <table class="report-table report-performance" aria-label="Team performance">
               <thead>
-                <tr class="bg-[#F8FAFC]" style="border-bottom:2px solid #E4E7EC">
-                  <th class="text-left px-5 py-3 text-[10px] font-extrabold uppercase tracking-[0.07em] text-[#98A2B3]">Member</th>
-                  <th class="text-center px-3 py-3 text-[10px] font-extrabold uppercase tracking-[0.07em] text-[#98A2B3]">Created</th>
-                  <th class="text-center px-3 py-3 text-[10px] font-extrabold uppercase tracking-[0.07em] text-[#98A2B3]">Pending</th>
-                  <th class="text-center px-3 py-3 text-[10px] font-extrabold uppercase tracking-[0.07em] text-[#98A2B3]">Overdue</th>
-                  <th class="text-center px-3 py-3 text-[10px] font-extrabold uppercase tracking-[0.07em] text-[#98A2B3]">Late closed</th>
-                  <th class="text-center px-3 py-3 text-[10px] font-extrabold uppercase tracking-[0.07em] text-[#98A2B3]">Avg close</th>
-                  <th class="text-center px-3 py-3 text-[10px] font-extrabold uppercase tracking-[0.07em] text-[#98A2B3]">Overdue hrs</th>
-                  <th class="text-right px-5 py-3 text-[10px] font-extrabold uppercase tracking-[0.07em] text-[#98A2B3]">Pending hrs</th>
+                <tr>
+                  <th scope="col">Member</th>
+                  <th scope="col">Created</th>
+                  <th scope="col">Pending</th>
+                  <th scope="col">Overdue</th>
+                  <th scope="col">Late closed</th>
+                  <th scope="col">Avg close</th>
+                  <th scope="col">Overdue hrs</th>
+                  <th scope="col">Pending hrs</th>
                 </tr>
               </thead>
               <tbody>
                 <template x-if="rptTeamStats.length===0">
-                  <tr><td colspan="9" class="px-5 py-10 text-center text-[12px] text-[#667085]">No inquiries in this period</td></tr>
+                  <tr><td colspan="8" class="report-empty">No inquiries in this period</td></tr>
                 </template>
                 <template x-for="emp in rptTeamStats" :key="'tp-'+emp.name">
                   <tr class="border-b border-[#E4E7EC] last:border-0 hover:bg-[#F5F8FF] cursor-pointer transition-colors"
                       @click="openRptUser(emp.name)">
-                    <td class="px-5 py-3">
-                      <div class="flex items-center gap-2">
-                        <div class="w-7 h-7 rounded-full bg-[#1268F3] flex items-center justify-center text-white text-[10px] font-bold shrink-0"
-                             x-text="emp.name.charAt(0).toUpperCase()"></div>
-                        <span class="font-semibold text-[#172B3A]" x-text="emp.name"></span>
-                      </div>
-                    </td>
+                    <td><button type="button" class="report-link" @click.stop="openRptUser(emp.name)" x-text="emp.name"></button></td>
                     <td class="px-3 py-3 text-center font-bold text-[#172B3A] tabular-nums" x-text="emp.inqs"></td>
                     <td class="px-3 py-3 text-center font-semibold text-[#026AA2] tabular-nums" x-text="emp.pending||'—'"></td>
                     <td class="px-3 py-3 text-center font-semibold tabular-nums"

@@ -53,68 +53,81 @@
         </div>
       </template>
 
-      <!-- Notes list -->
-      <div class="sp-notes-grid">
-        <template x-for="n in filteredNotes" :key="n.id">
-          <div class="sp-note-card bg-white rounded-[12px] border border-[#E4E7EC] overflow-hidden transition-shadow hover:shadow-md min-w-0"
-               style="box-shadow:0 1px 4px rgba(7,29,43,0.04)"
-               :class="noteEditId===n.id ? 'sp-note-editing ring-2 ring-[#1268F3] border-[#B2CCFF]' : ''">
-            <div class="flex">
-              <div class="shrink-0" style="width:4px;background:#1268F3;opacity:.85"></div>
-              <div class="flex-1 min-w-0 px-5 py-4 flex flex-col">
-                <div class="flex items-start justify-between gap-3">
-                  <div class="flex-1 min-w-0">
+      <!-- Notes table -->
+      <div x-show="filteredNotes.length>0" class="bg-white rounded-[12px] border border-[#E4E7EC] overflow-hidden" style="box-shadow:0 1px 4px rgba(7,29,43,0.04)">
+        <div class="overflow-x-auto">
+          <table class="w-full text-left border-collapse">
+            <thead>
+              <tr class="bg-[#F2F4F7] border-b border-[#E4E7EC]">
+                <th class="px-3 py-2.5 text-[10px] font-bold uppercase tracking-[0.06em] text-[#667085] w-10 text-center">#</th>
+                <th class="px-3 py-2.5 text-[10px] font-bold uppercase tracking-[0.06em] text-[#667085]">Title</th>
+                <th class="px-3 py-2.5 text-[10px] font-bold uppercase tracking-[0.06em] text-[#667085]">Note</th>
+                <th class="px-3 py-2.5 text-[10px] font-bold uppercase tracking-[0.06em] text-[#667085] whitespace-nowrap">Saved</th>
+                <th class="px-3 py-2.5 text-[10px] font-bold uppercase tracking-[0.06em] text-[#667085] text-right whitespace-nowrap">Actions</th>
+              </tr>
+            </thead>
+            <tbody class="divide-y divide-[#F2F4F7]">
+              <template x-for="(n, ni) in filteredNotes" :key="n.id">
+                <tr class="hover:bg-[#F9FAFB] transition-colors align-top"
+                    :class="noteEditId===n.id ? 'bg-[#F5F8FF]' : ''">
+                  <td class="px-3 py-2.5 text-[11px] font-bold text-[#98A2B3] text-center tabular-nums" x-text="ni+1"></td>
+                  <td class="px-3 py-2.5 min-w-[170px] max-w-[260px]">
                     <template x-if="noteEditId!==n.id">
-                      <div>
-                        <div class="sp-note-title text-[14px] font-bold text-[#172B3A] leading-snug line-clamp-2 cursor-pointer" :title="n.title"
-                             @click="noteViewFor=n" x-text="n.title"></div>
-                        <div class="text-[11px] text-[#98A2B3] mt-0.5 tabular-nums" x-text="n._time"></div>
-                      </div>
+                      <button type="button" @click="noteViewFor=n" :title="n.title"
+                              class="sp-tap-inline text-left text-[12px] font-bold text-[#172B3A] hover:text-[#1268F3] line-clamp-2 break-words"
+                              x-text="n.title"></button>
                     </template>
                     <template x-if="noteEditId===n.id">
                       <input type="text" x-model="noteEditTitle" maxlength="200"
-                             class="w-full text-[14px] font-bold border border-[#E4E7EC] rounded-[8px] px-3 py-2.5 focus:outline-none focus:border-[#1268F3] bg-[#F9FAFB]">
+                             class="w-full text-[12px] font-bold border border-[#E4E7EC] rounded-[7px] px-2.5 py-1.5 focus:outline-none focus:border-[#1268F3] bg-white">
                     </template>
-                  </div>
-                  <div class="flex items-center gap-1 shrink-0" x-show="noteEditId!==n.id">
-                    <button type="button" @click="startEditNote(n)" title="Edit note"
-                            class="w-8 h-8 flex items-center justify-center rounded-[8px] text-[#667085] hover:bg-[#EEF4FF] hover:text-[#1268F3] transition-colors">
-                      <svg class="w-3.5 h-3.5"><use href="#icon-edit-2"/></svg>
-                    </button>
-                    <button type="button" @click="deleteNote(n)" title="Delete note"
-                            class="w-8 h-8 flex items-center justify-center rounded-[8px] text-[#667085] hover:bg-[#FEF3F2] hover:text-[#B42318] transition-colors">
-                      <svg class="w-3.5 h-3.5"><use href="#icon-trash-2"/></svg>
-                    </button>
-                  </div>
-                </div>
-
-                <div class="mt-3 pt-3 border-t border-[#F2F4F7]" style="flex:1;min-height:0">
-                  <template x-if="noteEditId!==n.id">
-                    <div class="sp-note-body text-[13px] text-[#344054] leading-relaxed" x-text="n.body"></div>
-                  </template>
-                  <template x-if="noteEditId===n.id">
-                    <div class="space-y-2">
-                      <textarea x-model="noteEditBody" rows="5" maxlength="10000"
-                                class="block w-full text-[13px] border border-[#E4E7EC] rounded-[8px] px-3 py-2.5 focus:outline-none focus:border-[#1268F3] bg-[#F9FAFB] resize-y leading-relaxed"></textarea>
-                      <div class="flex justify-end gap-2">
-                        <button type="button" @click="cancelEditNote()"
-                                class="text-[11px] font-bold px-3.5 py-2 rounded-[8px] bg-[#F2F4F7] text-[#344054] hover:bg-[#E4E7EC]">Cancel</button>
-                        <button type="button" @click="updateNote()" :disabled="_noteSaving || !noteEditTitle.trim() || !noteEditBody.trim()"
-                                class="text-[11px] font-bold px-3.5 py-2 rounded-[8px] bg-[#1268F3] text-white hover:bg-[#0f55d6] disabled:opacity-50"
-                                x-text="_noteSaving ? 'Saving…' : 'Save changes'"></button>
+                  </td>
+                  <td class="px-3 py-2.5 min-w-[260px]">
+                    <template x-if="noteEditId!==n.id">
+                      <div>
+                        <div class="text-[12px] text-[#344054] leading-relaxed whitespace-pre-line break-words"
+                             style="display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden;"
+                             x-text="n.body"></div>
+                        <button type="button" x-show="noteIsLong(n)" @click="noteViewFor=n"
+                                class="sp-tap-inline mt-1 text-[10px] font-bold text-[#1268F3] hover:underline">View details →</button>
                       </div>
+                    </template>
+                    <template x-if="noteEditId===n.id">
+                      <div class="space-y-2">
+                        <textarea x-model="noteEditBody" rows="4" maxlength="10000"
+                                  class="block w-full text-[12px] border border-[#E4E7EC] rounded-[7px] px-2.5 py-1.5 focus:outline-none focus:border-[#1268F3] bg-white resize-y leading-relaxed"></textarea>
+                        <div class="flex justify-end gap-1.5">
+                          <button type="button" @click="cancelEditNote()"
+                                  class="sp-tap-inline text-[11px] font-bold px-3 py-1.5 rounded-[7px] bg-[#F2F4F7] text-[#344054] hover:bg-[#E4E7EC]">Cancel</button>
+                          <button type="button" @click="updateNote()" :disabled="_noteSaving || !noteEditTitle.trim() || !noteEditBody.trim()"
+                                  class="sp-tap-inline text-[11px] font-bold px-3 py-1.5 rounded-[7px] bg-[#1268F3] text-white hover:bg-[#0f55d6] disabled:opacity-50"
+                                  x-text="_noteSaving ? 'Saving…' : 'Save changes'"></button>
+                        </div>
+                      </div>
+                    </template>
+                  </td>
+                  <td class="px-3 py-2.5 text-[11px] text-[#667085] whitespace-nowrap tabular-nums" x-text="n._time"></td>
+                  <td class="px-3 py-2.5 whitespace-nowrap">
+                    <div class="flex items-center justify-end gap-1" x-show="noteEditId!==n.id">
+                      <button type="button" @click="noteViewFor=n" title="View note"
+                              class="sp-tap-inline text-[11px] font-bold px-2.5 py-1.5 rounded-[7px] bg-[#F2F4F7] text-[#344054] hover:bg-[#E4E7EC] transition-colors inline-flex items-center gap-1">
+                        <svg class="w-3 h-3"><use href="#icon-eye"/></svg> View
+                      </button>
+                      <button type="button" @click="startEditNote(n)" title="Edit note"
+                              class="sp-tap-inline w-7 h-7 flex items-center justify-center rounded-[6px] text-[#667085] hover:bg-[#EEF4FF] hover:text-[#1268F3] transition-colors">
+                        <svg class="w-3.5 h-3.5"><use href="#icon-edit-2"/></svg>
+                      </button>
+                      <button type="button" @click="deleteNote(n)" title="Delete note"
+                              class="sp-tap-inline w-7 h-7 flex items-center justify-center rounded-[6px] text-[#667085] hover:bg-[#FEF3F2] hover:text-[#B42318] transition-colors">
+                        <svg class="w-3.5 h-3.5"><use href="#icon-trash-2"/></svg>
+                      </button>
                     </div>
-                  </template>
-                </div>
-
-                <div class="pt-2 shrink-0" x-show="noteEditId!==n.id && noteIsLong(n)">
-                  <button type="button" @click="noteViewFor=n"
-                          class="text-[11px] font-bold text-[#1268F3] hover:underline">View details →</button>
-                </div>
-              </div>
-            </div>
-          </div>
-        </template>
+                  </td>
+                </tr>
+              </template>
+            </tbody>
+          </table>
+        </div>
       </div>
 
     </div><!-- /notes -->

@@ -94,7 +94,7 @@ function notify_user(PDO $pdo, string $name, string $title, string $body, ?strin
 }
 
 function load_notifications(PDO $pdo, int $account_id): array {
-    $stmt = $pdo->prepare("SELECT id,title,body,is_read,inquiry_id,created_at FROM notifications WHERE account_id=? ORDER BY created_at DESC LIMIT 50"); // time_label dropped; computed below
+    $stmt = $pdo->prepare("SELECT id,title,body,is_read,inquiry_id,created_at FROM notifications WHERE account_id=? ORDER BY created_at DESC, id DESC LIMIT 50"); // time_label dropped; computed below
     $stmt->execute([$account_id]);
     $rows = $stmt->fetchAll();
     $now  = time();
@@ -385,7 +385,21 @@ function can_view_user_data(PDO $pdo, array $user, string $subjectName): bool {
 
 // ─── Load inquiries with steps + history ─────────────────────────────────────
 
+/** Resolve the migration capability once per connection within a request. */
+function workflow_inquiry_source(PDO $pdo): string {
+    static $sources;
+    $sources ??= new WeakMap();
+    if (!isset($sources[$pdo])) {
+        $available = $pdo->getAttribute(PDO::ATTR_DRIVER_NAME) === 'mysql'
+            && $pdo->query("SELECT 1 FROM information_schema.VIEWS WHERE TABLE_SCHEMA=DATABASE()
+                AND TABLE_NAME='workflow_inquiries'")->fetchColumn();
+        $sources[$pdo] = $available ? 'workflow_inquiries' : 'inquiries';
+    }
+    return $sources[$pdo];
+}
+
 function load_inquiries(PDO $pdo, ?array $user = null): array {
+    $source = workflow_inquiry_source($pdo);
     $adminRoles = ['Master Admin', 'Admin'];
     if ($user && !in_array($user['role'], $adminRoles, true)) {
         // Own work + any users this account is granted to view (HR-style)
@@ -393,7 +407,7 @@ function load_inquiries(PDO $pdo, ?array $user = null): array {
         $subjects = view_grant_subjects($pdo, $n);
         $names = array_values(array_unique(array_merge([$n], $subjects)));
         $ph = implode(',', array_fill(0, count($names), '?'));
-        $stmt = $pdo->prepare("SELECT DISTINCT i.* FROM inquiries i
+        $stmt = $pdo->prepare("SELECT DISTINCT i.* FROM $source i
             LEFT JOIN inquiry_steps s ON s.inquiry_id=i.id
             WHERE i.created_by IN ($ph) OR i.current_owner IN ($ph)
                OR s.assigned_to IN ($ph) OR s.assigned_by IN ($ph)
@@ -401,7 +415,7 @@ function load_inquiries(PDO $pdo, ?array $user = null): array {
         $stmt->execute(array_merge($names, $names, $names, $names));
         $inqs = $stmt->fetchAll();
     } else {
-        $inqs = $pdo->query("SELECT * FROM inquiries ORDER BY created_at DESC, id DESC")->fetchAll();
+        $inqs = $pdo->query("SELECT * FROM $source ORDER BY created_at DESC, id DESC")->fetchAll();
     }
 
     if (empty($inqs)) return [];
@@ -531,6 +545,14 @@ function resolve_inquiry_id(PDO $pdo, string $raw): ?string {
     $exact->execute([$raw]);
     $hit = $exact->fetchColumn();
     if ($hit) return (string)$hit;
+
+    if (preg_match('/^IT-([0-9]{6,})$/iD', $raw, $code)
+        && workflow_inquiry_source($pdo) === 'workflow_inquiries') {
+        $task = $pdo->prepare('SELECT legacy_inquiry_id FROM internal_tasks WHERE id=?');
+        $task->execute([$code[1]]);
+        $legacyId = $task->fetchColumn();
+        return $legacyId === false ? null : (string)$legacyId;
+    }
 
     // Case-insensitive exact (typed sp-2026-041)
     $ci = $pdo->prepare('SELECT id FROM inquiries WHERE LOWER(id)=LOWER(?) LIMIT 1');

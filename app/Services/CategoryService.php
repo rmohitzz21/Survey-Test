@@ -68,8 +68,9 @@ final class CategoryService
             return ServiceResult::fail('Only Admin can add project categories.', 403);
         }
         $name = trim((string)($body['name'] ?? ''));
+        $parentId = isset($body['parent_id']) && (int)$body['parent_id'] > 0 ? (int)$body['parent_id'] : null;
         if ($name === '') {
-            return ServiceResult::fail('Category name is required.', 400);
+            return ServiceResult::fail($parentId ? 'Subcategory name is required.' : 'Category name is required.', 400);
         }
         if (mb_strlen($name) > 100) {
             return ServiceResult::fail('Name must be 100 characters or less.', 400);
@@ -77,14 +78,21 @@ final class CategoryService
 
         $this->repo->ensureSchemaAndSeed();
 
-        $existing = $this->repo->findByName($name);
+        if ($parentId !== null) {
+            $parent = $this->repo->findById($parentId);
+            if (!$parent || !empty($parent['parent_id'])) {
+                return ServiceResult::fail('Parent category not found.', 400);
+            }
+        }
+
+        $existing = $this->repo->findByName($name, $parentId);
         if ($existing) {
             return ServiceResult::successFlat(['data' => $existing, 'existed' => true]);
         }
 
-        $id = $this->repo->insert($name, (string)$user['name']);
+        $id = $this->repo->insert($name, (string)$user['name'], $parentId);
         if ($id === 0) {
-            $existing = $this->repo->findByName($name);
+            $existing = $this->repo->findByName($name, $parentId);
             return ServiceResult::successFlat(['data' => $existing, 'existed' => true]);
         }
         $row = $this->repo->findByIdFull($id);

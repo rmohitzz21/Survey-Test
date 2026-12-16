@@ -172,10 +172,14 @@
           <p x-show="taskForm.errors.due" class="text-[10px] font-semibold text-[#B42318] mt-0.5" x-text="taskForm.errors.due"></p>
         </div>
         <div>
-          <label class="block text-[10px] font-bold uppercase tracking-[0.04em] text-[#667085] mb-1">Due Time *</label>
-          <input type="time" x-model="taskForm.dueTime"
-            :class="taskForm.errors.dueTime ? 'border-[#B42318]' : 'border-[#E4E7EC]'"
-            class="w-full text-[13px] border rounded-[8px] px-3 py-2 focus:outline-none focus:border-[#1268F3] bg-white text-[#344054]" />
+          <label class="block text-[10px] font-bold uppercase tracking-[0.04em] text-[#667085] mb-1">Due Time (IST) *</label>
+          <div class="relative">
+            <span class="absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none text-[#98A2B3]"><svg class="w-[14px] h-[14px]" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="10"/><polyline points="12 6 12 12 16 14"/></svg></span>
+            <input type="time" step="60" aria-label="Due time"
+              :class="taskForm.errors.dueTime ? 'border-[#B42318]' : 'border-[#E4E7EC]'"
+              class="w-full text-[13px] border rounded-[8px] pl-9 pr-3 py-2 focus:outline-none focus:border-[#1268F3] bg-white text-[#344054] cursor-pointer caret-transparent"
+              x-model="taskForm.dueTime" @input="delete taskForm.errors.dueTime" />
+          </div>
           <p x-show="taskForm.errors.dueTime" class="text-[10px] font-semibold text-[#B42318] mt-0.5" x-text="taskForm.errors.dueTime"></p>
         </div>
         <div class="col-span-2">
@@ -195,7 +199,7 @@
             </div>
             <div contenteditable="true" x-ref="taskInstrEd"
                  x-init="$el.innerHTML=taskForm.instruction||'';$el.addEventListener('input',()=>{taskForm.instruction=$el.innerHTML;if(stripHtml(taskForm.instruction).trim())delete taskForm.errors.instruction});$watch('addTaskFor',()=>{$nextTick(()=>{$el.innerHTML=taskForm.instruction||''})})"
-                 @paste.prevent="document.execCommand('insertText',false,$event.clipboardData.getData('text/plain'))"
+                 @drop.prevent
                  data-placeholder="Describe what needs to be done, or paste email chain…"
                  class="min-h-[130px] p-3 text-[13px] text-[#172B3A] focus:outline-none leading-relaxed rich-editor"></div>
           </div>

@@ -25,6 +25,7 @@ $spAsset = static fn(string $rel): string => $rel . '?v=' . (int)@filemtime(SP_P
 <link rel="stylesheet" href="<?= $spAsset('assets/css/responsive.css') ?>">
 <script src="https://cdn.jsdelivr.net/npm/flatpickr@4.6.13/dist/flatpickr.min.js" defer></script>
 <script src="https://cdn.jsdelivr.net/npm/dompurify@3.2.3/dist/purify.min.js" defer></script>
+<script defer src="<?= $spAsset('assets/requirement-paste.js') ?>"></script>
 <script defer src="assets/vendor/chart.umd.min.js?v=1"></script>
 <script defer src="https://cdn.jsdelivr.net/npm/alpinejs@3.14.3/dist/cdn.min.js"></script>
 </head>

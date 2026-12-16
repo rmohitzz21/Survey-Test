@@ -24,8 +24,32 @@ window.__spBoot = {
   inquiries: <?= !empty($spNeedInquiries) ? 'true' : 'false' ?>,
   followupsAll: <?= !empty($spNeedFollowupsAll) ? 'true' : 'false' ?>,
   clientNames: <?= !empty($spNeedClientNames) ? 'true' : 'false' ?>,
+  journeyStats: <?= !empty($spNeedJourneyStats) ? 'true' : 'false' ?>,
   modals: <?= json_encode($spModalPacks ?? ['shell'], JSON_HEX_TAG) ?>
 };
+
+function workflowPreview(lines, resetOn = 'inq._open') {
+  let observer;
+  return {
+    open: false,
+    hasMore: false,
+    init() {
+      this.$watch(resetOn, () => { this.open = false; });
+      this.$nextTick(() => {
+        const body = this.$refs.previewBody;
+        if (!body?.isConnected) return;
+        observer = new ResizeObserver(() => {
+          if (!body.clientWidth) return;
+          const limit = parseFloat(getComputedStyle(body).lineHeight) * lines;
+          this.hasMore = body.getBoundingClientRect().height > limit + 0.5;
+          if (!this.hasMore) this.open = false;
+        });
+        observer.observe(body);
+      });
+    },
+    destroy() { observer?.disconnect(); }
+  };
+}
 
 function spApp() {
   return {
@@ -46,13 +70,21 @@ function spApp() {
     // Sidebar accordion groups (Work / Insight / Team). Messages & Announcements are top-level.
     navOpen: { work: true, insight: false, team: false },
     navViewGroup: {
-      dashboard:'work', inquiries:'work', tasks:'work', calendar:'work', reminders:'work', notes:'work', resources:'work',
+      dashboard:'work', inquiries:'work', tasks:'work', attendance:'work', calendar:'work', reminders:'work', notes:'work', resources:'work',
       reports:'insight',
       teams:'team', leave:'team', warnings:'team', approvals:'team'
     },
     statFilter: '',
     // Launch Project | Internal Task (same page; scopes list + stats)
     dashBoard: 'client', // 'client' | 'internal'
+    // false on Dashboard home (index.php); true when ?board=client|internal
+    boardActive: false,
+    journeyStats: <?= json_encode($journeyStats ?? [
+        'companies' => 0,
+        'sales_inquiries' => 0,
+        'client_projects' => 0,
+        'internal_tasks' => 0,
+    ], JSON_HEX_TAG) ?>,
     notifsOpen: false,
     toasts: [],
     notifications: [],
@@ -99,6 +131,7 @@ function spApp() {
     _latestMessageId: 0,
     announcements: [],
     announcementText: '',
+    annFiles: [], annEditFiles: [], annRemoved: [],
     _postingAnnouncement: false,
     _sendingAttachment: false,
     _msgPendingSeq: 0,
@@ -202,6 +235,8 @@ function spApp() {
 
     // ── Modals ──
     addInquiryOpen: false,
+    editingInquiryId: null,
+    launchingSalesInquiryId: null,
     _stepUploadFor: null,
     _stepUploadFiles: [],
     _stepUploading: false,
@@ -302,9 +337,12 @@ function spApp() {
     stageForm: { projectStatus:'Active', ownership:'Open', stageNum:1, stageStep:'', remark:'', deliveryDate:'', followUpDate:'', proposalValue:'', finalValue:'', finalRemark:'', _finalRemarkErr:false },
     taskForm:  { assignedTo:[], due: new Date().toLocaleDateString('en-CA'), dueTime:'', instruction:'', errors:{} },
     newUser:   { name:'', email:'', password:'', role:'Member', customRole:'', error:'', success:'', showPass:false, saving:false, copied:false },
-    addInquiryForm: { inquiryType:'Client Project', date: new Date().toLocaleDateString('en-CA'), projectCategory:'', client:'', designation:'', company:'', country:'India', clientType:'New', requirement:'', assignTo:[], dueDate:'', dueTime:'', proposalValue:'', email:'', emailSecondary:'', phone:'', website:'', emailSubject:'', taskInstruction:'', createdBy:'', scheduleFollowUp:false, followUpNote:'', followUpDate: new Date().toLocaleDateString('en-CA'), followUpTime:'', followUpAssignedTo:'', errors:{} },
+    addInquiryForm: { inquiryType:'Client Project', date: new Date().toLocaleDateString('en-CA'), projectCategory:'', projectSubcategory:'', client:'', designation:'', company:'', country:'India', clientType:'New', requirement:'', assignTo:[], dueDate:'', dueTime:'', proposalValue:'', email:'', emailSecondary:'', phone:'', website:'', emailSubject:'', taskInstruction:'', createdBy:'', scheduleFollowUp:false, followUpNote:'', followUpDate: new Date().toLocaleDateString('en-CA'), followUpTime:'', followUpAssignedTo:'', errors:{} },
     projectCategories: [],
     _catDropOpen: false,
+    _subcatDropOpen: false,
+    _catConfirmRemoveId: null,
+    catModal: { open: false, mode: 'category', parentId: '', name: '', saving: false, error: '' },
     _clientAcOpen: false,
     _allClientNames: <?= json_encode($_allClientNames, JSON_HEX_TAG) ?>,
 
@@ -384,6 +422,11 @@ function spApp() {
         const boardParam = (params.get('board') || '').toLowerCase();
         if (boardParam === 'internal' || boardParam === 'client') {
           this.dashBoard = boardParam;
+          this.boardActive = true;
+        } else if (this.view === 'inquiries') {
+          this.boardActive = true;
+        } else {
+          this.boardActive = false;
         }
         const emp = params.get('employee');
         if (emp) this.employee = emp;
@@ -393,7 +436,7 @@ function spApp() {
             this.goToInquiry(deepId);
             const clean = new URL(window.location.href);
             clean.searchParams.delete('inq');
-            if (this.view === 'dashboard' || this.view === 'inquiries') {
+            if ((this.view === 'dashboard' || this.view === 'inquiries') && this.boardActive) {
               clean.searchParams.set('board', this.dashBoard);
             }
             window.history.replaceState({}, '', clean.pathname + clean.search + clean.hash);
@@ -434,8 +477,11 @@ function spApp() {
       this.view = page;
       window.__spPage = page;
       this._mob = false;
-      if (page === 'dashboard' || page === 'inquiries') {
+      if (page === 'dashboard') {
         this.setDashBoard(url.searchParams.get('board'));
+        this.employee = url.searchParams.get('employee') || '';
+      } else if (page === 'inquiries') {
+        this.setDashBoard(url.searchParams.get('board') || 'client');
         this.employee = url.searchParams.get('employee') || '';
       }
       document.title = this.viewTitle + ' — Survey Pacific Work Journey';
@@ -467,9 +513,9 @@ function spApp() {
           this.onlineIds = (d.onlineIds || []).map(Number);
           this.lastSeen  = d.lastSeen || {};
           // First run: set baseline silently
-          if (!this._pollBase.inquiry) {
+          if (!this._pollBase.initialized) {
             this._pollBase = {
-              inquiry: d.latestInquiry, step: d.latestStep, stepUpd: d.latestStepUpd,
+              initialized: true, latestUnreadId:d.latestUnreadId, inquiry: d.latestInquiry, step: d.latestStep, stepUpd: d.latestStepUpd,
               att: d.latestAtt, inqAtt: d.latestInqAtt,
               history: d.latestHistory, fu: d.latestFollowUp, fuCompleted: d.latestFuCompleted,
               pending: d.pendingApprovals, unread: d.unreadNotifications, unreadMsg: d.unreadMessages, unreadAnn: d.unreadAnnouncements, pendingLeaves: d.pendingLeaves || 0
@@ -513,12 +559,10 @@ function spApp() {
           } else {
             this._pollBase.pending = d.pendingApprovals;
           }
-          // New notifications
-          if (d.unreadNotifications > this._pollBase.unread) {
-            this._pollBase.unread = d.unreadNotifications;
-            const r = await fetch('api/notifications.php').then(r=>r.json());
-            if (r.ok) this.notifications = r.data;
-          } else {
+          // A new alert can replace a read one without changing the count.
+          if (d.latestUnreadId !== this._pollBase.latestUnreadId || d.unreadNotifications !== this._pollBase.unread) {
+            await this.fetchNotifications();
+            this._pollBase.latestUnreadId = d.latestUnreadId;
             this._pollBase.unread = d.unreadNotifications;
           }
           // New messages — badge + soft realtime (also when unread count unchanged)
@@ -781,18 +825,19 @@ function spApp() {
     },
 
     get viewTitle() {
-      if (this.view === 'dashboard' || this.view === 'inquiries') {
+      if (this.view === 'dashboard' && !this.boardActive) return 'Dashboard';
+      if ((this.view === 'dashboard' && this.boardActive) || this.view === 'inquiries') {
         return this.dashBoard === 'internal' ? 'Internal Task' : 'Launch Project';
       }
-      return {dashboard:'Dashboard',tasks:'My Tasks',approvals:'User Management',reminders:'Reminders',reports:'Reports',messages:'Chat',calendar:'Inquiry Calendar',announcements:'Announcements',leave:'Leave',warnings:'Warnings',teams:'Teams',notes:'My Diary',resources:'Company Document',sales_team:'Company Register',new_inquiry:'Inquiry Register',data:'Data'}[this.view]||'';
+      return {dashboard:'Dashboard',tasks:'My Tasks',approvals:'User Management',reminders:'Reminders',reports:'Reports',messages:'Chat',attendance:'Attendance',calendar:'Inquiry Calendar',announcements:'Announcements',leave:'Leave',warnings:'Warnings',teams:'Teams',notes:'My Diary',resources:'Company Document',sales_team:'Company Register',new_inquiry:'Inquiry Register',data:'Data'}[this.view]||'';
     },
 
     get isLaunchProjectBoard() {
-      return (this.view === 'dashboard' || this.view === 'inquiries') && this.dashBoard === 'client';
+      return ((this.view === 'dashboard' && this.boardActive) || this.view === 'inquiries') && this.dashBoard === 'client';
     },
 
     get boardCreateLabel() {
-      if (this.view !== 'dashboard' && this.view !== 'inquiries') return '';
+      if (!this.boardActive || (this.view !== 'dashboard' && this.view !== 'inquiries')) return '';
       return this.dashBoard === 'internal' ? 'Create Task' : 'Launch Project';
     },
 
@@ -810,7 +855,7 @@ function spApp() {
       let client = 0, internal = 0;
       this.visibleInquiries.forEach(i => {
         if ((i.inquiry_type || 'Client Project') === 'Internal Usage') internal++;
-        else client++;
+        else if ((i.inquiry_type || 'Client Project') === 'Client Project') client++;
       });
       return { client, internal };
     },
@@ -907,7 +952,10 @@ function spApp() {
       const onDash = this.view === 'dashboard' || this.view === 'inquiries';
       return this.monthInquiries.filter(inq => {
         const isClosed = i => this.isClosed(i);
-        if (this.statFilter==='done'       && !isClosed(inq))        return false;
+        const isInvoiced = i => (i.project_status || '') === 'Invoiced';
+        if (this.statFilter==='active'     && (isClosed(inq) || (inq.project_status || 'Active') !== 'Active')) return false;
+        if (this.statFilter==='done'       && (!isClosed(inq) || isInvoiced(inq))) return false;
+        if (this.statFilter==='invoiced'   && !isInvoiced(inq))      return false;
         if (this.statFilter==='received'   && (isClosed(inq) || inq.stage!=='Inquiry')) return false;
         if (this.statFilter==='inProgress' && (isClosed(inq) || inq.stage==='Inquiry')) return false;
         // Drill-down must match the card above it — an inquiry someone else owns is not my overdue.
@@ -953,21 +1001,25 @@ function spApp() {
       const v = this.monthInquiries;
       // Closed: Stage 5 steps OR Stage 4 lost path "Inquiry Closed" OR legacy closed
       const isClosed = i => this.isClosed(i);
+      const isInvoiced = i => (i.project_status || '') === 'Invoiced';
+      const isActive = i => !isClosed(i) && (i.project_status || 'Active') === 'Active';
       // Inquiry Received: Stage 1, not yet actioned
       const isReceived = i => !isClosed(i) && i.stage==='Inquiry';
       // In Progress: Stages 2-4 active (not closed, past initial receipt)
       const isInProgress = i => !isClosed(i) && i.stage!=='Inquiry';
       return {
         total:      v.length,
+        active:     v.filter(isActive).length,
         received:   v.filter(isReceived).length,
         inProgress: v.filter(isInProgress).length,
-        done:       v.filter(isClosed).length,
+        done:       v.filter(i => isClosed(i) && !isInvoiced(i)).length,
+        invoiced:   v.filter(isInvoiced).length,
         overdue:    v.filter(i=>this.isOverdueFor(i, this.overdueSubject)).length,
       };
     },
 
     get chips() {
-      const sfLabel = {received:'Inquiry Received',inProgress:'In Progress',done:'Closed',overdue:'Overdue'};
+      const sfLabel = {active:'Active Projects',received:'Inquiry Received',inProgress:'In Progress',done:'Closed',invoiced:'Invoiced',overdue:'Overdue'};
       return [
         this.statFilter  && { label:'Filter: '+(sfLabel[this.statFilter]||this.statFilter), clear:()=>this.statFilter='' },
         this.employee    && { label:'Employee: '+this.employee,   clear:()=>this.employee='' },
@@ -980,16 +1032,30 @@ function spApp() {
     },
 
     setDashBoard(board) {
-      const next = board === 'internal' ? 'internal' : 'client';
-      if (this.dashBoard === next) return;
-      this.dashBoard = next;
-      this.statFilter = '';
-      this.typeFilter = '';
-      this.clientFilter = '';
-      this._inqPage = 0;
-      // Keep month when it has rows on the new board; otherwise fall back to All months.
-      if (this.inqMonth && this.monthInquiries.length === 0) {
-        this.inqMonth = '';
+      const raw = (board || '').toLowerCase();
+      if (raw !== 'internal' && raw !== 'client') {
+        // Dashboard home — no board in URL
+        this.boardActive = false;
+        this.statFilter = '';
+        this.typeFilter = '';
+        this.clientFilter = '';
+        this._inqPage = 0;
+        this.syncBoardUrl();
+        return;
+      }
+      const next = raw === 'internal' ? 'internal' : 'client';
+      const same = this.boardActive && this.dashBoard === next;
+      this.boardActive = true;
+      if (!same) {
+        this.dashBoard = next;
+        this.statFilter = '';
+        this.typeFilter = '';
+        this.clientFilter = '';
+        this._inqPage = 0;
+        // Keep month when it has rows on the new board; otherwise fall back to All months.
+        if (this.inqMonth && this.monthInquiries.length === 0) {
+          this.inqMonth = '';
+        }
       }
       this.syncBoardUrl();
     },
@@ -998,7 +1064,11 @@ function spApp() {
       try {
         if (this.view !== 'dashboard' && this.view !== 'inquiries') return;
         const u = new URL(window.location.href);
-        u.searchParams.set('board', this.dashBoard);
+        if (this.boardActive) {
+          u.searchParams.set('board', this.dashBoard);
+        } else {
+          u.searchParams.delete('board');
+        }
         window.history.replaceState({}, '', u.pathname + u.search + u.hash);
       } catch (_) {}
     },
@@ -1054,9 +1124,9 @@ function spApp() {
     stepDueState(step) {
       if (!step.due || step.due === 'TBD') return 'none';
       if (step.overdue) return 'overdue';
-      const d = new Date(this.stepDueDate(step));
-      if (isNaN(d)) return 'none';
-      return d.toLocaleDateString('en-CA') === this.todayStr ? 'today' : 'upcoming';
+      const d = this.inqDateToIso(this.stepDueDate(step));
+      if (!d) return 'none';
+      return d === this.officeDate() ? 'today' : 'upcoming';
     },
 
     stepDueLabel(step) {
@@ -1395,7 +1465,7 @@ function spApp() {
       if (!this.addTaskFor || this._taskSaving) return;
       this.taskForm.errors = {};
       if (this.addTaskFor.inquiry_type === 'Internal Usage') {
-        this.taskForm.due = new Date().toLocaleDateString('en-CA');
+        this.taskForm.due = this.officeDate();
       }
       if (!this.taskForm.assignedTo.length) this.taskForm.errors.assignedTo = 'Please select at least one user to assign to.';
       if (!this.taskForm.due)              this.taskForm.errors.due          = 'Due date is required.';
@@ -1558,7 +1628,7 @@ function spApp() {
     _haystack(inq) {
       const steps = inq.steps || [];
       return [
-        inq.id, this.shortInqId(inq.id), inq.date, inq.created_at, inq.inquiry_type, inq.project_category, inq.client, inq.designation,
+        inq.id, inq.internal_task_code, this.shortInqId(inq.id), inq.date, inq.created_at, inq.inquiry_type, inq.project_category, inq.client, inq.designation,
         inq.company, inq.country, inq.client_type, inq.created_by, inq.current_owner,
         inq.due_date, inq.due_time, inq.delivery_date, inq.follow_up_date,
         inq.stage, inq.outcome, inq.outcome_reason, inq.proposal_value, inq.final_value,
@@ -1598,8 +1668,18 @@ function spApp() {
       const walk = node => {
         if (node.nodeType===3 && /https?:\/\//.test(node.textContent)) {
           const span = document.createElement('span');
-          span.innerHTML = node.textContent.replace(/https?:\/\/[^\s<>"]+/g,
-            u=>`<a href="${u}" target="_blank" rel="noopener noreferrer" style="color:#1268F3;text-decoration:underline;word-break:break-all">${u}</a>`);
+          let offset = 0;
+          for (const match of node.textContent.matchAll(/https?:\/\/[^\s<>"]+/g)) {
+            span.append(node.textContent.slice(offset, match.index));
+            const link = document.createElement('a');
+            link.href = link.textContent = match[0];
+            link.target = '_blank';
+            link.rel = 'noopener noreferrer';
+            link.style.cssText = 'color:#1268F3;text-decoration:underline;word-break:break-all';
+            span.append(link);
+            offset = match.index + match[0].length;
+          }
+          span.append(node.textContent.slice(offset));
           node.parentNode.replaceChild(span, node);
         } else if (node.nodeType===1 && node.tagName!=='A') {
           Array.from(node.childNodes).forEach(walk);
@@ -1624,14 +1704,16 @@ function spApp() {
       return fp;
     },
     _fpTime(el, get, set, wk) {
-      const toD = v => { if (!v) return null; const [h,m]=v.split(':'); const d=new Date(); d.setHours(+h,+m,0,0); return d; };
+      const toD = v => { if (!v || !/^\d{1,2}:\d{2}/.test(String(v))) return null; const [h,m]=String(v).split(':'); const d=new Date(); d.setHours(+h,+m,0,0); return d; };
+      const commit = d => {
+        if (!d || !d[0]) { set(''); return; }
+        set(d[0].getHours().toString().padStart(2,'0') + ':' + d[0].getMinutes().toString().padStart(2,'0'));
+      };
       const fp = flatpickr(el, {
-        enableTime: true, noCalendar: true, dateFormat: 'h:i K', time_24hr: false,
+        enableTime: true, noCalendar: true, dateFormat: 'h:i K', time_24hr: false, minuteIncrement: 1,
         allowInput: false, defaultDate: toD(get()),
-        onChange(d) {
-          if (!d[0]) { set(''); return; }
-          set(d[0].getHours().toString().padStart(2,'0') + ':' + d[0].getMinutes().toString().padStart(2,'0'));
-        }
+        onChange: commit,
+        onClose: commit,
       });
       this.$watch(wk, v => v ? fp.setDate(toD(v), false) : fp.clear());
       return fp;
@@ -1793,20 +1875,186 @@ function spApp() {
       this._summaryCellExpand = { ...this._summaryCellExpand, [k]: !this._summaryCellExpand[k] };
     },
 
-    // ── Add Inquiry ──
+    // ── Add / Edit Inquiry ──
     openAddInquiry() {
-      this.setInquiryType(this.boardInquiryType);
+      this.editingInquiryId = null;
+      this.launchingSalesInquiryId = null;
+      this._inquirySave = '';
+      this.addInquiryForm = {
+        inquiryType: this.boardInquiryType,
+        date: new Date().toLocaleDateString('en-CA'),
+        projectLaunchDate: new Date().toLocaleDateString('sv-SE', {timeZone:'Asia/Kolkata'}),
+        projectEndDate: '',
+        projectCategory: '',
+        projectSubcategory: '',
+        client: '',
+        designation: '',
+        company: '',
+        country: 'India',
+        clientType: 'New',
+        requirement: '',
+        assignTo: this.currentUser ? [this.currentUser] : [],
+        dueDate: this.boardInquiryType === 'Internal Usage' ? this.officeDate() : '',
+        dueTime: '',
+        proposalValue: '',
+        email: '',
+        emailSecondary: '',
+        phone: '',
+        website: '',
+        emailSubject: '',
+        taskInstruction: '',
+        createdBy: this.currentUser,
+        scheduleFollowUp: false,
+        followUpNote: '',
+        followUpDate: new Date().toLocaleDateString('en-CA'),
+        followUpTime: '',
+        followUpAssignedTo: '',
+        _files: null,
+        errors: {},
+      };
+      this.addInquiryOpen = true;
+    },
+    closeAddInquiry() {
+      this.addInquiryOpen = false;
+      this.editingInquiryId = null;
+      this.launchingSalesInquiryId = null;
+      this._inquirySave = '';
+      if (this.addInquiryForm) this.addInquiryForm.errors = {};
+    },
+    /**
+     * From New Inquiry “Launch Project” column: switch to Launch Project board
+     * and open the create form prefilled from the sales inquiry + company.
+     */
+    openLaunchFromSalesInquiry(payload) {
+      const p = payload || {};
+      const salesId = Number(p.salesInquiryId || 0);
+      if (!salesId) {
+        this.addToast('Sales inquiry is required to launch.', 'error');
+        return;
+      }
+      this.editingInquiryId = null;
+      this.launchingSalesInquiryId = salesId;
+      this._inquirySave = '';
+      this.view = 'dashboard';
+      window.__spPage = 'dashboard';
+      this.boardActive = true;
+      this.dashBoard = 'client';
+      try {
+        const href = (window.__spPageHrefs && window.__spPageHrefs.dashboard) || 'index.php';
+        const u = new URL(href, location.href);
+        u.searchParams.set('board', 'client');
+        history.pushState({}, '', u.pathname + u.search + u.hash);
+      } catch (_) {}
+      document.title = this.viewTitle + ' — Survey Pacific Work Journey';
+
+      const dueIso = this.inqDateToIso(p.dueDate) || String(p.dueDate || '').slice(0, 10) || '';
+      const dateIso = this.inqDateToIso(p.date) || String(p.date || '').slice(0, 10) || new Date().toLocaleDateString('en-CA');
+      const code = p.salesCode || ('INQ-' + String(salesId).padStart(6, '0'));
+      this.addInquiryForm = {
+        inquiryType: 'Client Project',
+        date: dateIso,
+        projectLaunchDate: new Date().toLocaleDateString('sv-SE', {timeZone:'Asia/Kolkata'}),
+        projectEndDate: '',
+        projectCategory: p.projectCategory || '',
+        projectSubcategory: p.projectSubcategory || '',
+        client: p.client || '',
+        designation: p.designation || '',
+        company: p.company || '',
+        country: p.country || 'India',
+        clientType: p.clientType || 'Existing',
+        requirement: p.requirement || '',
+        assignTo: (Array.isArray(p.assignTo) && p.assignTo.length) ? [...p.assignTo] : (this.currentUser ? [this.currentUser] : []),
+        dueDate: dueIso || (() => {
+          const d = new Date();
+          d.setDate(d.getDate() + 7);
+          return d.toLocaleDateString('en-CA');
+        })(),
+        dueTime: '',
+        proposalValue: p.proposalValue || '',
+        email: p.email || '',
+        emailSecondary: p.emailSecondary || '',
+        phone: p.phone || '',
+        website: p.website || '',
+        emailSubject: p.emailSubject || '',
+        taskInstruction: p.taskInstruction || ('Continue from sales inquiry ' + code + '.'),
+        createdBy: this.currentUser,
+        scheduleFollowUp: false,
+        followUpNote: '',
+        followUpDate: new Date().toLocaleDateString('en-CA'),
+        followUpTime: '',
+        followUpAssignedTo: '',
+        _files: null,
+        errors: {},
+      };
+      this.addInquiryOpen = true;
+      this.$nextTick(() => document.querySelector('.sp-main-scroll')?.scrollTo(0, 0));
+    },
+    /** Parse stored inquiry dates ("07 Dec 2026" / ISO) into YYYY-MM-DD for flatpickr. */
+    inqDateToIso(raw) {
+      const s = String(raw || '').trim();
+      if (!s) return '';
+      if (/^\d{4}-\d{2}-\d{2}/.test(s)) return s.slice(0, 10);
+      const m = s.match(/(\d{1,2})\s+([A-Za-z]{3})\s+(\d{4})/);
+      if (!m) return '';
+      const mon = { Jan:'01',Feb:'02',Mar:'03',Apr:'04',May:'05',Jun:'06',Jul:'07',Aug:'08',Sep:'09',Oct:'10',Nov:'11',Dec:'12' };
+      const mm = mon[m[2]] || mon[m[2].slice(0,1).toUpperCase()+m[2].slice(1,3).toLowerCase()];
+      if (!mm) return '';
+      return m[3] + '-' + mm + '-' + String(m[1]).padStart(2, '0');
+    },
+    openEditInquiry(inq) {
+      if (!inq || !inq.id || !this.isLaunchProjectBoard) return;
+      if ((inq.inquiry_type || 'Client Project') === 'Internal Usage') {
+        this.addToast('Edit is only available on Launch Project.', 'info');
+        return;
+      }
+      this.editingInquiryId = inq.id;
+      const dueRaw = String(inq.due_date || '').split('·')[0].trim();
+      this.addInquiryForm = {
+        inquiryType: 'Client Project',
+        date: this.inqDateToIso(inq.date) || new Date().toLocaleDateString('en-CA'),
+        projectLaunchDate: inq.project_launch_date || '',
+        projectEndDate: inq.project_end_date || '',
+        projectCategory: inq.project_category || '',
+        projectSubcategory: inq.project_subcategory || '',
+        client: inq.client || '',
+        designation: inq.designation || '',
+        company: inq.company || '',
+        country: inq.country || 'India',
+        clientType: inq.client_type || (inq.is_new ? 'New' : 'Repeat'),
+        requirement: inq.requirement || '',
+        assignTo: [],
+        dueDate: this.inqDateToIso(dueRaw) || '',
+        dueTime: inq.due_time || '',
+        proposalValue: inq.proposal_value || '',
+        email: inq.email || '',
+        emailSecondary: inq.secondary_email || '',
+        phone: inq.phone || '',
+        website: inq.website || '',
+        emailSubject: inq.email_subject || '',
+        taskInstruction: '',
+        createdBy: inq.created_by || this.currentUser,
+        scheduleFollowUp: false,
+        followUpNote: '',
+        followUpDate: new Date().toLocaleDateString('en-CA'),
+        followUpTime: '',
+        followUpAssignedTo: '',
+        _files: null,
+        errors: {},
+      };
       this.addInquiryOpen = true;
     },
     setInquiryType(type) {
       this.addInquiryForm.inquiryType = type;
       if (type === 'Internal Usage') {
-        this.addInquiryForm.dueDate = new Date().toLocaleDateString('en-CA');
+        this.addInquiryForm.dueDate = this.officeDate();
         delete this.addInquiryForm.errors.dueDate;
       }
     },
+    officeDate() {
+      return new Date().toLocaleDateString('sv-SE', {timeZone:'Asia/Kolkata'});
+    },
     todayLabel() {
-      return new Date().toLocaleDateString([], { weekday:'short', day:'2-digit', month:'short', year:'numeric' });
+      return new Date().toLocaleDateString([], { timeZone:'Asia/Kolkata', weekday:'short', day:'2-digit', month:'short', year:'numeric' });
     },
     async loadProjectCategories() {
       try {
@@ -1814,29 +2062,82 @@ function spApp() {
         if (d.ok && Array.isArray(d.data)) this.projectCategories = d.data;
       } catch (_) { /* keep empty until retry */ }
     },
+    get topCategories() {
+      return (this.projectCategories || []).filter(c => !c.parent_id);
+    },
+    get selectedCategoryRow() {
+      const name = (this.addInquiryForm.projectCategory || '').trim().toLowerCase();
+      if (!name) return null;
+      return this.topCategories.find(c => String(c.name).toLowerCase() === name) || null;
+    },
+    get selectedSubcategories() {
+      const parent = this.selectedCategoryRow;
+      if (!parent) return [];
+      return (this.projectCategories || []).filter(c => Number(c.parent_id || 0) === Number(parent.id));
+    },
     get canRemoveSelectedCategory() {
-      const name = (this.addInquiryForm.projectCategory || '').trim();
-      if (!name) return false;
-      const row = (this.projectCategories || []).find(c => String(c.name).toLowerCase() === name.toLowerCase());
+      const row = this.selectedCategoryRow;
       return !!(row && Number(row.is_default) !== 1);
     },
-    async addProjectCategory() {
+    openCategoryModal(mode = 'category', parentId = null) {
       if (!this.isAdmin) { this.addToast('Only Admin can add project categories.', 'error'); return; }
-      const raw = prompt('New project category name:');
-      if (raw === null) return;
-      const name = raw.trim();
-      if (!name) { this.addToast('Category name is required.', 'error'); return; }
-      const d = await this.api('api/categories.php', { action:'add', name });
-      if (!d.ok) { this.addToast(d.message || 'Could not add category.', 'error'); return; }
+      this._catDropOpen = false;
+      this._subcatDropOpen = false;
+      this._catConfirmRemoveId = null;
+      const pid = parentId || (this.selectedCategoryRow ? String(this.selectedCategoryRow.id) : (this.topCategories[0] ? String(this.topCategories[0].id) : ''));
+      this.catModal = {
+        open: true,
+        mode: mode === 'subcategory' ? 'subcategory' : 'category',
+        parentId: pid,
+        name: '',
+        saving: false,
+        error: '',
+      };
+      this.$nextTick(() => this.$refs.catModalInput?.focus());
+    },
+    async submitCategoryModal() {
+      if (!this.isAdmin) { this.addToast('Only Admin can add project categories.', 'error'); return; }
+      const name = (this.catModal.name || '').trim();
+      const isSub = this.catModal.mode === 'subcategory';
+      if (!name) {
+        this.catModal.error = isSub ? 'Subcategory name is required.' : 'Category name is required.';
+        return;
+      }
+      let parentId = null;
+      if (isSub) {
+        parentId = Number(this.catModal.parentId || 0);
+        if (!parentId) {
+          this.catModal.error = 'Please select a parent category.';
+          return;
+        }
+      }
+      this.catModal.saving = true;
+      this.catModal.error = '';
+      const d = await this.api('api/categories.php', { action: 'add', name, parent_id: parentId });
+      this.catModal.saving = false;
+      if (!d.ok) {
+        this.catModal.error = d.message || 'Could not add category.';
+        return;
+      }
       const row = d.data;
       if (!this.projectCategories.some(c => String(c.id) === String(row.id))) {
         this.projectCategories = [...this.projectCategories, row]
           .sort((a, b) => (b.is_default - a.is_default) || String(a.name).localeCompare(String(b.name)));
       }
-      this.addInquiryForm.projectCategory = row.name;
+      if (isSub) {
+        const parent = this.topCategories.find(c => Number(c.id) === Number(parentId));
+        if (parent) this.addInquiryForm.projectCategory = parent.name;
+        this.addInquiryForm.projectSubcategory = row.name;
+      } else {
+        this.addInquiryForm.projectCategory = row.name;
+        this.addInquiryForm.projectSubcategory = '';
+      }
       delete this.addInquiryForm.errors.projectCategory;
-      this._catDropOpen = false;
-      this.addToast(d.existed ? ('Using existing “'+row.name+'”') : ('Added “'+row.name+'”'));
+      this.catModal.open = false;
+      this.addToast(d.existed ? ('Using existing “' + row.name + '”') : ('Added “' + row.name + '”'));
+    },
+    addProjectCategory() {
+      this.openCategoryModal('category');
     },
     async removeProjectCategory(target = null) {
       if (!this.isAdmin) { this.addToast('Only Admin can remove project categories.', 'error'); return; }
@@ -1851,42 +2152,52 @@ function spApp() {
         this.addToast('Built-in categories (Online / Offline) cannot be removed.', 'error');
         return;
       }
-      if (!confirm('Remove category “'+row.name+'” from the list?\n\nExisting inquiries keep this label; it will just disappear from the dropdown.')) return;
+      this._catConfirmRemoveId = null;
       const d = await this.api('api/categories.php', { action:'remove', id: row.id, name: row.name });
       if (!d.ok) { this.addToast(d.message || 'Could not remove category.', 'error'); return; }
       if (Array.isArray(d.data)) this.projectCategories = d.data;
-      else this.projectCategories = this.projectCategories.filter(c => String(c.id) !== String(row.id));
-      if (String(this.addInquiryForm.projectCategory || '').toLowerCase() === String(row.name).toLowerCase()) {
+      else this.projectCategories = this.projectCategories.filter(c => String(c.id) !== String(row.id) && Number(c.parent_id || 0) !== Number(row.id));
+      if (!row.parent_id && String(this.addInquiryForm.projectCategory || '').toLowerCase() === String(row.name).toLowerCase()) {
         this.addInquiryForm.projectCategory = '';
+        this.addInquiryForm.projectSubcategory = '';
+      } else if (row.parent_id && String(this.addInquiryForm.projectSubcategory || '').toLowerCase() === String(row.name).toLowerCase()) {
+        this.addInquiryForm.projectSubcategory = '';
       }
       this.addToast(d.message || ('Removed “'+row.name+'”'));
     },
     async addInquiry() {
       this.addInquiryForm.errors = {};
       const e = this.addInquiryForm.errors;
+      const isEdit = !!this.editingInquiryId;
       const isClientProject = this.addInquiryForm.inquiryType !== 'Internal Usage';
       if (!isClientProject) {
-        this.addInquiryForm.dueDate = new Date().toLocaleDateString('en-CA');
+        this.addInquiryForm.dueDate = this.officeDate();
+      }
+      const {projectLaunchDate, projectEndDate} = this.addInquiryForm;
+      if (isClientProject && projectEndDate && (!projectLaunchDate || projectEndDate < projectLaunchDate)) {
+        e.projectEndDate = 'Choose a launch date on or before the end date.';
       }
       if (isClientProject && !this.addInquiryForm.client.trim())         e.client          = 'Client name is required.';
       if (isClientProject && !this.addInquiryForm.company.trim())        e.company         = 'Company is required.';
       if (!this.addInquiryForm.emailSubject.trim())                     e.emailSubject    = 'Email subject is required.';
       if (!this.stripHtml(this.addInquiryForm.requirement).trim())      e.requirement     = 'Requirement is required.';
-      if (!this.addInquiryForm.assignTo.length)                         e.assignTo        = 'Please select at least one user.';
-      if (!this.stripHtml(this.addInquiryForm.taskInstruction).trim())  e.taskInstruction = 'Task instruction is required.';
+      if (!isEdit) {
+        if (!this.addInquiryForm.assignTo.length)                         e.assignTo        = 'Please select at least one user.';
+        if (!this.stripHtml(this.addInquiryForm.taskInstruction).trim())  e.taskInstruction = 'Task instruction is required.';
+        if (!this.addInquiryForm.dueDate)                                 e.dueDate         = 'Due date is required.';
+        if (!this.isLaunchProjectBoard && !this.addInquiryForm.dueTime)   e.dueTime         = 'Due time is required.';
+        if (!isClientProject && this.addInquiryForm.dueDate && this.addInquiryForm.dueDate !== this.officeDate()) {
+          e.dueDate = 'Internal tasks can only be due today.';
+        }
+      }
       if (isClientProject && !this.addInquiryForm.country.trim())        e.country         = 'Country is required.';
       if (isClientProject && !this.addInquiryForm.website.trim())        e.website         = 'Website is required.';
-      if (!this.addInquiryForm.dueDate)                                 e.dueDate         = 'Due date is required.';
-      if (!this.isLaunchProjectBoard && !this.addInquiryForm.dueTime)                                 e.dueTime         = 'Due time is required.';
-      if (!isClientProject && this.addInquiryForm.dueDate && this.addInquiryForm.dueDate !== new Date().toLocaleDateString('en-CA')) {
-        e.dueDate = 'Internal tasks can only be due today.';
-      }
       const em = this.addInquiryForm.email.trim();
       if (isClientProject && !em)                                        e.email           = 'Primary email is required.';
       else if (em && !/^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(em))            e.email           = 'Enter a valid email address.';
       const em2 = this.addInquiryForm.emailSecondary.trim();
       if (em2 && !/^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(em2)) e.emailSecondary = 'Enter a valid email address.';
-      if (this.addInquiryForm.scheduleFollowUp) {
+      if (!isEdit && this.addInquiryForm.scheduleFollowUp) {
         if (!this.addInquiryForm.followUpNote.trim()) e.followUpNote = 'Follow-up note is required.';
         if (!this.addInquiryForm.followUpDate) e.followUpDate = 'Follow-up date is required.';
       }
@@ -1897,7 +2208,9 @@ function spApp() {
       const fmtDate = iso => { if (!iso) return ''; const [y,m,d]=iso.split('-'); const mon=['Jan','Feb','Mar','Apr','May','Jun','Jul','Aug','Sep','Oct','Nov','Dec'][+m-1]; return d+' '+mon+' '+y; };
       const body = {
         inquiryType: this.addInquiryForm.inquiryType,
+        ...(isClientProject ? {projectLaunchDate, projectEndDate} : {}),
         projectCategory: this.addInquiryForm.projectCategory,
+        projectSubcategory: this.addInquiryForm.projectCategory ? (this.addInquiryForm.projectSubcategory || '') : '',
         date: this.addInquiryForm.date ? fmtDate(this.addInquiryForm.date) : '',
         client: this.addInquiryForm.client.trim(),
         designation: this.addInquiryForm.designation.trim(),
@@ -1916,13 +2229,21 @@ function spApp() {
         website: this.addInquiryForm.website.trim(),
         emailSubject: this.addInquiryForm.emailSubject.trim(),
         taskInstruction: this.addInquiryForm.taskInstruction.trim(),
-        scheduleFollowUp: !!this.addInquiryForm.scheduleFollowUp,
+        scheduleFollowUp: !isEdit && !!this.addInquiryForm.scheduleFollowUp,
         followUpNote: this.addInquiryForm.followUpNote.trim(),
         followUpDate: this.addInquiryForm.followUpDate || '',
         followUpTime: this.addInquiryForm.followUpTime || '',
         followUpAssignedTo: this.addInquiryForm.followUpAssignedTo || '',
       };
-      const scheduledFu = this.addInquiryForm.scheduleFollowUp
+      if (isEdit) {
+        body.action = 'update';
+        body.id = this.editingInquiryId;
+      } else if (this.launchingSalesInquiryId) {
+        body.action = 'launch';
+        body.id = this.launchingSalesInquiryId;
+        body.sales_inquiry_id = this.launchingSalesInquiryId;
+      }
+      const scheduledFu = (!isEdit && this.addInquiryForm.scheduleFollowUp)
         ? {
             note: this.addInquiryForm.followUpNote.trim(),
             date: this.addInquiryForm.followUpDate,
@@ -1933,13 +2254,42 @@ function spApp() {
       const d = await this.api('api/inquiries.php', body);
       this._addingInquiry = false;
       if (d.ok) {
+        this.fetchNotifications();
         this._inquirySave = 'saved';
         const files = this.addInquiryForm._files;
-        // Append new inquiry (oldest-first order)
-        const ni = d.inquiry;
+        const ni = d.inquiry || {};
+        if (isEdit) {
+          const idx = this.inquiries.findIndex(i => String(i.id) === String(d.id || this.editingInquiryId));
+          if (idx >= 0) {
+            const prev = this.inquiries[idx];
+            const merged = {
+              ...prev,
+              ...ni,
+              steps: prev.steps || ni.steps || [],
+              attachments: prev.attachments || ni.attachments || [],
+              history: prev.history || [],
+              _historyLoaded: prev._historyLoaded || false,
+              _open: prev._open,
+              _adminRemark: ni.admin_remark ?? prev._adminRemark ?? '',
+              _adminRemarkSaving: false,
+              _teamRemark: ni.team_remark ?? prev._teamRemark ?? '',
+              _teamRemarkSaving: false,
+            };
+            this.inquiries.splice(idx, 1, merged);
+          }
+          this.addToast((d.id || this.editingInquiryId) + ' updated');
+          setTimeout(() => {
+            this.closeAddInquiry();
+            this.addInquiryForm = { inquiryType:'Client Project', date: new Date().toLocaleDateString('en-CA'), projectCategory:'', projectSubcategory:'', client:'', designation:'', company:'', country:'India', clientType:'New', requirement:'', assignTo:[], dueDate:'', dueTime:'', proposalValue:'', email:'', emailSecondary:'', phone:'', website:'', emailSubject:'', taskInstruction:'', createdBy:this.currentUser, scheduleFollowUp:false, followUpNote:'', followUpDate: new Date().toLocaleDateString('en-CA'), followUpTime:'', followUpAssignedTo:'', _files:null, errors:{} };
+          }, 700);
+          return;
+        }
+        // Append new inquiry (oldest-first order); skip duplicate on launch retry
         const mapped = { ...ni, _open:false, _adminRemark:ni.admin_remark||'', _adminRemarkSaving:false, _teamRemark:ni.team_remark||'', _teamRemarkSaving:false, history:[], _historyLoaded:false,
           steps:(ni.steps||[]).map(s=>({...s,_remark:s.remark||'',_saved:false,_remarkOpen:false,_instruction:s.instruction||'',_instrSaved:false})) };
-        this.inquiries = [...this.inquiries, mapped];
+        const already = this.inquiries.some(i => String(i.id) === String(d.id));
+        if (!already) this.inquiries = [...this.inquiries, mapped];
+        const fromSales = !!this.launchingSalesInquiryId;
         if (d.followUpId && scheduledFu) {
           this._pushDashboardFu({
             id: d.followUpId,
@@ -1954,20 +2304,22 @@ function spApp() {
             created_by: this.currentUser,
           });
         }
+        const launchLabel = d.replayed
+          ? ('Already launched as ' + d.id)
+          : (fromSales ? ('Launched ' + d.id) : ('Inquiry ' + d.id + ' created'));
         if (files && files.length) {
           const fd = new FormData();
           fd.append('inquiry_id', d.id);
           for (const f of files) fd.append('files[]', f);
           const up = await fetch('api/upload.php', { method:'POST', headers:spHeaders(false), body: fd }).then(r=>r.json()).catch(()=>({ok:false}));
-          if (up.ok && up.saved?.length) { mapped.attachments = up.saved.map(f=>({filename:f})); this.addToast(d.id+' created + '+up.saved.length+' file(s) uploaded'+(d.followUpId?' + follow-up':'')); }
-          else { this.addToast('Inquiry '+d.id+' created'+(d.followUpId?' with follow-up':'')); this.addToast(this._uploadError(up), 'error'); }
+          if (up.ok && up.saved?.length) { mapped.attachments = up.saved.map(f=>({filename:f})); this.addToast(launchLabel + ' + ' + up.saved.length + ' file(s) uploaded'+(d.followUpId?' + follow-up':'')); }
+          else { this.addToast(launchLabel + (d.followUpId?' with follow-up':'')); this.addToast(this._uploadError(up), 'error'); }
         } else {
-          this.addToast('Inquiry '+d.id+' created'+(d.followUpId?' with follow-up':''));
+          this.addToast(launchLabel + (d.followUpId?' with follow-up':''));
         }
         this.$nextTick(() => this.checkDueWarnings());
         setTimeout(() => {
-          this.addInquiryOpen = false;
-          this._inquirySave = '';
+          this.closeAddInquiry();
           this.addInquiryForm = { inquiryType:'Client Project', date: new Date().toLocaleDateString('en-CA'), projectCategory:'', client:'', designation:'', company:'', country:'India', clientType:'New', requirement:'', assignTo:[], dueDate:'', dueTime:'', proposalValue:'', email:'', emailSecondary:'', phone:'', website:'', emailSubject:'', taskInstruction:'', createdBy:this.currentUser, scheduleFollowUp:false, followUpNote:'', followUpDate: new Date().toLocaleDateString('en-CA'), followUpTime:'', followUpAssignedTo:'', _files:null, errors:{} };
         }, 700);
         const newId = d.id;
@@ -1979,7 +2331,7 @@ function spApp() {
         });
       } else {
         this._inquirySave = '';
-        this.addInquiryForm.errors._api = d.message || 'Failed to create inquiry.';
+        this.addInquiryForm.errors._api = d.message || (isEdit ? 'Failed to update project.' : 'Failed to create inquiry.');
       }
     },
 
@@ -2061,7 +2413,7 @@ function spApp() {
     // ── Jump to an inquiry (and optionally a step) from My Tasks / notifs / reminders ──
     goToInquiry(inq, stepId = null) {
       const id = typeof inq === 'string' ? inq : inq?.id;
-      const target = this.inquiries.find(i => i.id === id);
+      const target = this.inquiries.find(i => i.id === id || (id && i.internal_task_code === id));
       if (!target) { this.addToast('Inquiry not found', 'error'); return; }
       const run = () => this.revealInquiry(target, stepId);
       if (this.view !== 'dashboard' && this.view !== 'inquiries') {
@@ -2084,7 +2436,8 @@ function spApp() {
       this.dateFilter = '';
       // Deep-link / jump: switch Client/Internal board so the row is on the active list.
       const nextBoard = this.boardFromInquiryType(target.inquiry_type || 'Client Project');
-      if (this.dashBoard !== nextBoard) {
+      if (!this.boardActive || this.dashBoard !== nextBoard) {
+        this.boardActive = true;
         this.dashBoard = nextBoard;
         this._inqPage = 0;
         this.syncBoardUrl();
@@ -2123,6 +2476,12 @@ function spApp() {
         body: JSON.stringify({ action:'dismiss', id: n.id }) });
       this.notifsOpen = false;
       this.goToInquiry(n.inquiry_id);
+    },
+    async toggleNotifications() {
+      this.notifsOpen = !this.notifsOpen;
+      if (!this.notifsOpen) return;
+      await this.fetchNotifications();
+      if (this.notifsOpen) await this.markNotifsRead();
     },
     async fetchNotifications() {
       try {
@@ -2919,32 +3278,55 @@ function spApp() {
       this.unreadAnnouncements = 0;
       await fetch('api/announcements.php', { method:'POST', headers:spHeaders(true), body: JSON.stringify({action:'markSeen'}) });
     },
-    async postAnnouncement() {
-      const body = this.announcementText.trim();
-      if (!body) return;
-      this._postingAnnouncement = true;
-      const r = await fetch('api/announcements.php', { method:'POST', headers:spHeaders(true),
-        body: JSON.stringify({ action:'post', body }) }).then(r=>r.json());
-      this._postingAnnouncement = false;
-      if (r.ok) { this.announcementText = ''; await this.loadAnnouncements(); this.addToast('Announcement posted'); }
-      else this.addToast(r.message||'Failed to post announcement','error');
+    pickAnnFiles(input, editing, existing) {
+      const files = editing ? this.annEditFiles : this.annFiles;
+      const selected = Array.from(input.files);
+      input.value = '';
+      if (existing + files.length + selected.length > 5 || selected.some(f => !f.size || f.size > 10485760)) {
+        this.addToast('Choose up to 5 non-empty files, 10 MB each.', 'error');
+        return;
+      }
+      files.push(...selected);
     },
     startEditAnnouncement(a) {
+      this.annEditFiles = [];
+      this.annRemoved = [];
       this.annEditId = a.id;
       this.annEditText = a.body || '';
     },
-    async saveAnnouncement() {
-      const body = this.annEditText.trim();
-      if (!body || !this.annEditId) return;
-      this._savingAnnouncement = true;
-      const r = await fetch('api/announcements.php', { method:'POST', headers:spHeaders(true),
-        body: JSON.stringify({ action:'edit', id:this.annEditId, body }) }).then(r=>r.json());
-      this._savingAnnouncement = false;
-      if (r.ok) {
-        this.annEditId = null; this.annEditText = '';
+    postAnnouncement() { return this.submitAnnouncement(false); },
+    saveAnnouncement() { return this.submitAnnouncement(true); },
+    async submitAnnouncement(editing) {
+      const body = (editing ? this.annEditText : this.announcementText).trim();
+      const busy = editing ? '_savingAnnouncement' : '_postingAnnouncement';
+      if (!body || this[busy]) return;
+      this[busy] = true;
+      try {
+        const data = new FormData();
+        data.append('action', editing ? 'edit' : 'post');
+        data.append('body', body);
+        if (editing) {
+          data.append('id', this.annEditId);
+          this.annRemoved.forEach(id => data.append('remove[]', id));
+        }
+        (editing ? this.annEditFiles : this.annFiles).forEach(file => data.append('files[]', file));
+        const r = await fetch('api/announcements.php', {method:'POST', headers:spHeaders(false), body:data}).then(res=>res.json());
+        if (!r.ok) return this.addToast(r.message || 'Unable to save announcement', 'error');
+        if (editing) {
+          this.annEditId = null;
+          this.annEditFiles = [];
+          this.annRemoved = [];
+        } else {
+          this.announcementText = '';
+          this.annFiles = [];
+        }
         await this.loadAnnouncements();
-        this.addToast('Announcement updated');
-      } else this.addToast(r.message||'Failed to update','error');
+        this.addToast(editing ? 'Announcement updated' : 'Announcement posted');
+      } catch {
+        this.addToast('Could not save. Check your connection and the server upload limit.', 'error');
+      } finally {
+        this[busy] = false;
+      }
     },
     async deleteAnnouncement(a) {
       if (!confirm('Delete this announcement?')) return;
@@ -3960,19 +4342,22 @@ function spApp() {
       return CLOSED_OUTCOMES.includes((i||{}).outcome) || CLOSED_STAGES.includes((i||{}).stage);
     },
 
-    // Due date + optional 'HH:MM' → ms. No time means end of that day. null when TBD.
-    dueTs(inq) {
-      if (!inq.due_date || inq.due_date === 'TBD') return null;
-      const t = new Date(inq.due_date + ' ' + (inq.due_time || '23:59')).getTime();
-      return isNaN(t) ? null : t;
+    // The API stores deadlines in India time, independent of the browser's zone.
+    deadlineTs(date, time) {
+      const iso = this.inqDateToIso(date);
+      if (!iso) return null;
+      const m = String(time || '23:59').match(/^(\d{1,2}):(\d{2})(?::\d{2})?\s*(AM|PM)?$/i);
+      if (!m) return null;
+      const hour = m[3] ? Number(m[1]) % 12 + (/pm/i.test(m[3]) ? 12 : 0) : Number(m[1]);
+      const ts = Date.parse(iso + 'T' + String(hour).padStart(2,'0') + ':' + m[2] + ':00+05:30');
+      return Number.isFinite(ts) ? ts : null;
     },
-
+    dueTs(inq) {
+      return this.deadlineTs(inq.due_date, inq.due_time);
+    },
     stepDueTs(step) {
-      if (!step?.due || step.due === 'TBD') return null;
-      const datePart = this.stepDueDate(step);
-      const timePart = this.stepDueTime(step);
-      const t = new Date(datePart + (timePart ? ' ' + timePart : '')).getTime();
-      return isNaN(t) ? null : t;
+      if (!step?.due) return null;
+      return this.deadlineTs(this.stepDueDate(step), this.stepDueTime(step));
     },
 
     // Popup + soft chime when a task/inquiry due for you is within 5 minutes.

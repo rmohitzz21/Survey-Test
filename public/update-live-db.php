@@ -8,7 +8,7 @@ require_once dirname(__DIR__) . '/app/Bootstrap/paths.php';
  *   2. Open:  https://your-domain.com/update-live-db.php
  *   3. Confirm the database name, then click Update
  *
- * Safe to re-run. Does not delete or overwrite inquiry data.
+ * Safe to re-run. Historical deadline changes are logged.
  */
 require_once SP_ROOT . '/includes/auth.php';
 require_utility_master_admin('login.php');
@@ -26,15 +26,52 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
     if (($_POST['confirm'] ?? '') !== 'UPDATE') {
         $error = 'Type UPDATE in the confirm box to run the schema update.';
     } else {
-        // Always re-apply guarded DDL (messages soft-delete / groups / etc.), even
-        // if a schema-*.lock from another environment was uploaded into storage/.
-        if (is_file(SP_ROOT . '/app/Bootstrap/autoload.php')) {
-            require_once SP_ROOT . '/app/Bootstrap/autoload.php';
-            if (class_exists(\App\Support\SchemaGuard::class)) {
-                \App\Support\SchemaGuard::unlock();
+        require_once SP_ROOT . '/app/Bootstrap/autoload.php';
+        $dir = SP_ROOT . '/database/migrations';
+        $lock = 'sp-update-' . md5($pdo->query('SELECT DATABASE()')->fetchColumn());
+        $locked = false;
+        try {
+            $locked = (int)$pdo->query("SELECT GET_LOCK('$lock',0)")->fetchColumn() === 1;
+            if (!$locked) throw new RuntimeException('Another update is running or the database lock is unavailable.');
+            $required = [
+                '20261205_001_sales_register_foundation.php',
+                '20261205_002_sales_inquiry_idempotency.php',
+                '20261205_003_internal_tasks.php',
+                '20261214_001_unique_lead_email.php',
+                '20261215_001_project_dates.php',
+                '20261216_001_drive.php',
+                '20261216_002_drive_shares.php',
+                '20261216_003_attendance.php',
+                '20261216_004_announcement_attachments.php',
+                '20261216_005_legacy_deadlines.php',
+            ];
+            foreach ($required as $file) {
+                if (!is_readable("$dir/$file")) throw new RuntimeException("Missing database/migrations/$file");
             }
+            $migrator = new \App\Support\VersionedMigrator($pdo, $dir);
+            if ($pdo->query("SHOW TABLES LIKE 'company_emails'")->fetchColumn()) {
+                $duplicates = $pdo->query("SELECT GROUP_CONCAT(company_id ORDER BY company_id)
+                    FROM company_emails GROUP BY email HAVING COUNT(*) > 1 LIMIT 10")->fetchAll(PDO::FETCH_COLUMN);
+                if ($duplicates) throw new RuntimeException('Resolve duplicate email links for company IDs '
+                    . implode(' / ', $duplicates) . ' before updating. No email links were removed.');
+            }
+            \App\Support\SchemaGuard::unlock();
+            $results = sp_run_schema_update($pdo);
+            if (in_array('err', array_column($results, 0), true)) {
+                throw new RuntimeException('Base schema errors. Versioned migrations paused.');
+            }
+            foreach ($migrator->pending() as $item) {
+                $done = $migrator->applyOne($item['version'], $item['file']);
+                $results[] = ['ok', $done['version'] . ' — ' . implode(' ', $done['steps'])];
+            }
+            if ($migrator->pending()) throw new RuntimeException('Pending migrations remain.');
+            $results[] = ['ok', 'All discovered migrations recorded. No pending versions.'];
+        } catch (Throwable $e) {
+            if ($pdo->inTransaction()) $pdo->rollBack();
+            $results[] = ['err', $e->getMessage()];
+        } finally {
+            if ($locked) $pdo->query("SELECT RELEASE_LOCK('$lock')");
         }
-        $results = sp_run_schema_update($pdo);
         $ran = true;
     }
 }
@@ -125,7 +162,10 @@ function h($v): string {
       <?php else: ?>
         <div class="warn">
           Confirm this is your <strong>live</strong> database name above.
-          This creates missing tables/columns and indexes only — it does not wipe inquiries or users.
+          Back up the database first. This runs base schema updates and pending versioned migrations.
+          Past internal deadlines without a time and steps with incomplete AM/PM default to 11:59 PM
+          unless a matching parent time is available. Originals are retained in <code>deadline_repair_log</code>.
+          Shared email conflicts must be resolved manually.
           Includes <strong>call_notes</strong>, <strong>calendar_holidays</strong>,
           <strong>resources</strong> (needs writable <code>uploads/resources/</code>),
           <strong>project_categories</strong>,
@@ -136,6 +176,8 @@ function h($v): string {
           were left Active when the column was added (stops false overdue).
           After a successful run it marks the schema lock so APIs stop re-running DDL on every poll.
           Project Category only: <a href="migrate-project-category.php">migrate-project-category.php</a>.
+          Sales / New Inquiry / Launch / Internal versioned migrations:
+          <a href="migrate-versioned.php">migrate-versioned.php</a>.
           SQL-only options: <code>live-db-notes.sql</code> · <code>live-db-calendar.sql</code> · <code>live-db-resources.sql</code> · <code>live-db-project-category.sql</code> · <code>live-db-messages.sql</code> in phpMyAdmin.
           <?= (DB_NAME === 'sp_work' || DB_NAME === 'survevap_uat')
               ? 'You are currently on a non-production DB name — double-check before continuing.'

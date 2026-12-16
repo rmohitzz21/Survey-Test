@@ -27,6 +27,71 @@ if ($resourceId) {
     exit;
 }
 
+// ── Sales company / inquiry attachment (Phase 3+) ─────────────────────────────
+$salesAttId = (int)($_GET['sales_attachment_id'] ?? 0);
+if ($salesAttId) {
+    require_once SP_ROOT . '/includes/functions.php';
+    $user = current_user();
+    if (($user['role'] ?? '') === 'Client') {
+        http_response_code(403);
+        exit('Forbidden');
+    }
+    $stmt = $pdo->prepare('SELECT * FROM sales_attachments WHERE id=?');
+    $stmt->execute([$salesAttId]);
+    $att = $stmt->fetch(PDO::FETCH_ASSOC);
+    if (!$att) {
+        http_response_code(404);
+        exit('Not found');
+    }
+    $policy = new \App\Policies\CompanyPolicy($pdo);
+    if (!empty($att['company_id'])) {
+        $coStmt = $pdo->prepare(
+            "SELECT c.*, ca.name AS created_by_name, ha.name AS handled_by_name
+             FROM companies c
+             LEFT JOIN accounts ca ON ca.id = c.created_by_account_id
+             LEFT JOIN accounts ha ON ha.id = c.handled_by_account_id
+             WHERE c.id = ?"
+        );
+        $coStmt->execute([(int)$att['company_id']]);
+        $company = $coStmt->fetch(PDO::FETCH_ASSOC);
+        if (!$company || !$policy->canDownload($user, $company)) {
+            http_response_code(403);
+            exit('Forbidden');
+        }
+    } elseif (!empty($att['sales_inquiry_id'])) {
+        $inqPolicy = new \App\Policies\SalesInquiryPolicy($pdo);
+        $inqRepo = new \App\Repositories\SalesInquiryRepository($pdo);
+        $inq = $inqRepo->findById((int)$att['sales_inquiry_id']);
+        if (!$inq) {
+            http_response_code(404);
+            exit('Not found');
+        }
+        $inq['active_assignee_ids'] = $inqRepo->activeAssigneeIds((int)$inq['id']);
+        $inq['active_assignee_names'] = $inqRepo->activeAssigneeNames((int)$inq['id']);
+        if (!$inqPolicy->canDownload($user, $inq)) {
+            http_response_code(403);
+            exit('Forbidden');
+        }
+    } elseif (!is_admin()) {
+        http_response_code(403);
+        exit('Forbidden');
+    }
+    $rel = ltrim(str_replace('\\', '/', (string)$att['storage_path']), '/');
+    $path = SP_ROOT . '/' . $rel;
+    if (!is_file($path)) {
+        http_response_code(404);
+        exit('File missing');
+    }
+    $fn = basename((string)$att['original_name']);
+    $mime = $att['mime_type'] ?: (mime_content_type($path) ?: 'application/octet-stream');
+    header('Content-Type: ' . $mime);
+    header('X-Content-Type-Options: nosniff');
+    header('Content-Disposition: attachment; filename="' . rawurlencode($fn) . '"');
+    header('Content-Length: ' . filesize($path));
+    readfile($path);
+    exit;
+}
+
 $filename = basename($_GET['file'] ?? '');
 if (!$filename) { http_response_code(400); exit('Bad request'); }
 

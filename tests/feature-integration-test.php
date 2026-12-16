@@ -701,11 +701,11 @@ ok('Reports has performance pie + volume',
     && (stripos($rpt['body'], 'Team performance') !== false || stripos($rpt['body'], 'rptTeamStats') !== false),
     'missing expected Reports charts');
 ok('Reports summary strip has overdue/pending focus metrics',
-    stripos($rpt['body'], 'rptSummary') !== false
-    && stripos($rpt['body'], 'Late closed') !== false
-    && stripos($rpt['body'], 'Internal late') !== false
-    && stripos($rpt['body'], 'What each number means') !== false
-    && stripos($rpt['body'], '11:30') !== false,
+    str_contains($rpt['body'], 'rptSummary.overdue')
+    && str_contains($rpt['body'], 'rptSummary.pending')
+    && str_contains($rpt['body'], 'rptSummary.lateClosed')
+    && str_contains($rpt['body'], 'rptSummary.internalLateStart')
+    && !str_contains($rpt['body'], 'What each number means'),
     'missing focus metrics');
 
 $rptMem = http($memberJar, 'GET', "$BASE/reports.php");

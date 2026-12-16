@@ -1,10 +1,10 @@
-    <!-- ── DASHBOARD / INQUIRIES VIEW ─────────────────────────────────────── -->
-    <div x-show="view==='dashboard' || view==='inquiries'">
+    <!-- ── LAUNCH PROJECT / INTERNAL TASK BOARD (also inquiries.php) ─────── -->
+    <div x-show="(view==='dashboard' && boardActive) || view==='inquiries'" x-cloak>
 
       <div class="board-summary" aria-label="Board statistics">
-        <button type="button" @click="statFilter=''" :aria-pressed="statFilter===''"><b x-text="stats.total"></b><span x-text="dashBoard==='internal' ? 'Total Tasks' : 'Total Projects'"></span></button>
-        <button type="button" @click="statFilter=statFilter==='inProgress' ? '' : 'inProgress'" :aria-pressed="statFilter==='inProgress'"><b x-text="stats.inProgress"></b>In Progress</button>
+        <button type="button" @click="statFilter=statFilter==='active' ? '' : 'active'" :aria-pressed="statFilter==='active'"><b x-text="stats.active"></b><span x-text="dashBoard==='internal' ? 'Active Tasks' : 'Active Projects'"></span></button>
         <button type="button" @click="statFilter=statFilter==='done' ? '' : 'done'" :aria-pressed="statFilter==='done'"><b x-text="stats.done"></b>Closed</button>
+        <button type="button" @click="statFilter=statFilter==='invoiced' ? '' : 'invoiced'" :aria-pressed="statFilter==='invoiced'"><b x-text="stats.invoiced"></b>Invoiced</button>
         <button type="button" @click="statFilter=statFilter==='overdue' ? '' : 'overdue'" :aria-pressed="statFilter==='overdue'"><b x-text="stats.overdue"></b>Overdue</button>
       </div>
 
@@ -177,7 +177,7 @@
                 <span class="truncate">Project Categories</span>
                 <svg x-show="!categoryFilter" class="w-3.5 h-3.5 text-[#1268F3] shrink-0" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"><polyline points="20 6 9 17 4 12"/></svg>
               </button>
-              <template x-for="c in projectCategories" :key="c.id">
+              <template x-for="c in topCategories" :key="c.id">
                 <button type="button" @click="categoryFilter=c.name; open=false"
                         class="sp-tap-inline w-full flex items-center justify-between gap-2 px-3 py-2 text-[12px] font-semibold text-left hover:bg-[#F9FAFB] transition-colors"
                         :class="categoryFilter===c.name ? 'text-[#175CD3] bg-[#EEF4FF]' : 'text-[#344054]'">
@@ -228,7 +228,7 @@
             <!-- Frozen header row -->
             <div class="inq-col-header bg-[#F2F4F7]" style="border-bottom:2px solid #C8D2DF">
               <div class="inq-cell text-[10px] font-bold uppercase tracking-[0.06em] text-[#98A2B3]" style="width:32px;align-items:center;justify-content:center;flex-direction:row">#</div>
-              <div class="inq-cell text-[10px] font-bold uppercase tracking-[0.06em] text-[#667085]" style="width:86px">Inquiry ID</div>
+              <div class="inq-cell text-[10px] font-bold uppercase tracking-[0.06em] text-[#667085]" style="width:86px" x-text="dashBoard==='internal' ? 'Task ID' : 'Inquiry ID'">Inquiry ID</div>
               <div class="inq-cell text-[10px] font-bold uppercase tracking-[0.06em] text-[#667085]" style="width:92px">Created</div>
               <div class="inq-cell text-[10px] font-bold uppercase tracking-[0.06em] text-[#667085]" style="width:118px">Client</div>
               <div class="inq-cell text-[10px] font-bold uppercase tracking-[0.06em] text-[#667085]" style="width:100px">Company</div>
@@ -255,7 +255,7 @@
                   <!-- Inquiry ID (last 4 digits) -->
                   <div class="inq-cell inq-cell-id" style="width:86px">
                     <div class="inq-card-label text-[10px] font-bold uppercase tracking-[0.04em] text-[#667085] mb-0.5">Inquiry ID</div>
-                    <div class="inq-ellipsis text-[11px] font-bold text-[#071D2B]" style="white-space:nowrap;overflow:hidden;text-overflow:ellipsis" :title="inq.id" x-text="shortInqId(inq.id)"></div>
+                    <div class="inq-ellipsis text-[11px] font-bold text-[#071D2B]" style="white-space:nowrap;overflow:hidden;text-overflow:ellipsis" :title="inq.id" x-text="inq.internal_task_code || shortInqId(inq.id)"></div>
                   </div>
                   <!-- Created: date only -->
                   <div class="inq-cell inq-cell-more" style="width:92px">
@@ -292,10 +292,11 @@
                     <div class="inq-card-label text-[10px] font-bold uppercase tracking-[0.04em] text-[#667085] mb-0.5">Currently With</div>
                     <div class="inq-name text-[11px] font-bold text-[#172B3A]" x-text="inq.current_owner"></div>
                   </div>
-                  <!-- Due: date only -->
+                  <!-- Internal tasks also show the saved due time. -->
                   <div class="inq-cell" style="width:110px">
                     <div class="inq-card-label text-[10px] font-bold uppercase tracking-[0.04em] text-[#667085] mb-0.5">Due</div>
                     <div class="text-[11px] font-semibold leading-tight" :class="isOverdue(inq)?'text-[#B42318]':'text-[#344054]'" x-text="dueDateOnly(inq)"></div>
+                    <div x-show="inq.inquiry_type==='Internal Usage' && dueTimeOnly(inq)" class="text-[10px] font-semibold leading-tight" :class="isOverdue(inq)?'text-[#B42318]':'text-[#667085]'" x-text="dueTimeOnly(inq)"></div>
                   </div>
                   <div class="inq-cell inq-cell-status" style="width:100px">
                     <div class="inq-card-label text-[10px] font-bold uppercase text-[#667085]">Project Status</div>
@@ -445,10 +446,21 @@
                     </div>
                   </div>
 
-                  <!-- Requirement (shown here instead of the inquiry list column) -->
-                  <div x-show="stripHtml(inq.requirement||'').trim()" class="mb-3 rounded-[8px] border border-[#E4E7EC] bg-[#F8FAFC] px-3 py-2.5">
+                  <!-- Requirement (shown here instead of the inquiry list column; 1-line preview + View more / collapse) -->
+                  <div x-show="stripHtml(inq.requirement||'').trim()"
+                       x-data="workflowPreview(1)"
+                       class="mb-3 rounded-[8px] border border-[#E4E7EC] bg-[#F8FAFC] px-3 py-2.5">
                     <div class="text-[9px] font-bold uppercase tracking-[0.05em] text-[#667085] mb-1" x-text="inq.inquiry_type==='Internal Usage' ? 'Requirement' : 'Client Requirement'"></div>
-                    <div class="text-[12px] text-[#172B3A] leading-relaxed rich-editor" x-html="linkify(inq.requirement||'')"></div>
+                    <div class="text-[12px] text-[#172B3A] leading-relaxed rich-editor"
+                         :style="open ? '' : 'max-height:1lh;overflow:clip;'">
+                      <div x-ref="previewBody" style="display:flow-root" x-html="linkify(inq.requirement||'')"></div>
+                    </div>
+                    <button type="button" x-cloak x-show="hasMore" :aria-expanded="open"
+                            @click="open = !open"
+                            class="sp-tap-inline mt-1 inline-flex items-center gap-1 text-[11px] font-bold text-[#1268F3] hover:underline">
+                      <span x-text="open ? 'Show less' : 'View more'"></span>
+                      <svg class="w-3 h-3 transition-transform" :class="open ? 'rotate-180' : ''" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5"><path d="M6 9l6 6 6-6"/></svg>
+                    </button>
                   </div>
 
                   <!-- No steps -->
@@ -515,15 +527,28 @@
                           </div>
                         </div>
 
-                        <!-- Task Instruction locked after creation, always read-only -->
-                        <div class="flex flex-col gap-1">
+                        <!-- Task Instruction locked after creation, always read-only (2-line preview + View more) -->
+                        <div class="flex flex-col gap-1"
+                             x-data="workflowPreview(2)">
                           <span class="text-[8px] text-[#B8CCED]" x-text="'by ' + step.assigned_by"></span>
-                          <div x-html="linkify(step._instruction)"
-                            class="text-[11px] border border-[#E4E7EC] rounded-[6px] px-2 py-1.5 leading-[1.5] w-full bg-[#F8FAFC] text-[#172B3A] rich-editor min-h-[56px]"></div>
+                          <div class="border border-[#E4E7EC] rounded-[6px] px-2 py-1.5 bg-[#F8FAFC] w-full">
+                            <div class="text-[11px] leading-[1.5] text-[#172B3A] rich-editor"
+                                 :style="open ? '' : 'max-height:2lh;overflow:clip;'">
+                              <div x-ref="previewBody" style="display:flow-root" x-html="linkify(step._instruction)"></div>
+                            </div>
+                            <button type="button" x-cloak x-show="hasMore" :aria-expanded="open"
+                                    @click="open = !open"
+                                    class="sp-tap-inline mt-1 inline-flex items-center gap-1 text-[10px] font-bold text-[#1268F3] hover:underline">
+                              <span x-text="open ? 'Show less' : 'View more'"></span>
+                              <svg class="w-2.5 h-2.5 transition-transform" :class="open ? 'rotate-180' : ''" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5"><path d="M6 9l6 6 6-6"/></svg>
+                            </button>
+                          </div>
                         </div>
 
-                        <!-- Work Update / Remark auto-saves on input, required before status change -->
-                        <div class="flex flex-col gap-1">
+                        <!-- Work Update / Remark auto-saves on input, required before status change (2-line preview + Show more) -->
+                        <div class="flex flex-col gap-1"
+                             x-data="{ open: false, hasMore: false }"
+                             x-init="const check = () => $nextTick(() => { const el = $refs.remRo || $refs.remTa; if (el) hasMore = el.scrollHeight > el.clientHeight + 2; }); $watch('inq._open', v => { if (v) { open = false; check(); } }); $watch('step._remark', () => { if (!open) check(); }); check()">
                           <div class="flex items-center gap-1 min-h-[14px]">
                             <span x-show="!viewingEmployee && step.assigned_to===currentUser && !['Done','Completed'].includes(step.status)"
                                   class="text-[8px] font-extrabold px-1.5 py-0.5 rounded-[4px] bg-[#ECFDF3] text-[#16803C]">✎ Your update <span class="text-[#B42318]">*</span></span>
@@ -533,12 +558,37 @@
                                   class="text-[8px] text-[#B8CCED]" x-text="'No remark yet from ' + step.assigned_to"></span>
                             <span x-show="step._remarkSaved" class="text-[8px] font-bold text-[#16803C] ml-1">✓ Saved</span>
                           </div>
-                          <textarea rows="3" x-model="step._remark"
-                            @input.debounce.1000ms="autoSaveRemark(inq.id,step.id,step._remark,step)"
-                            :placeholder="(step.assigned_to===currentUser && !['Done','Completed'].includes(step.status) && !viewingEmployee) ? 'Required add at least 20 characters before changing status…' : ''"
-                            :readonly="viewingEmployee || ['Done','Completed'].includes(step.status) || step.assigned_to!==currentUser"
-                            :class="(!viewingEmployee && step.assigned_to===currentUser && !['Done','Completed'].includes(step.status)) ? 'bg-white text-[#172B3A] border-l-[3px] ' + ((step._remark||'').trim().length >= 20 ? 'border-l-[#16803C]' : 'border-l-[#B42318]') : 'bg-[#F8FAFC] text-[#667085] cursor-default'"
-                            class="text-[11px] border border-[#E4E7EC] rounded-[6px] px-2 py-1.5 resize-none placeholder:text-[#B8CCED] focus:outline-none focus:border-[#059669] leading-[1.5] w-full"></textarea>
+                          <!-- Editable textarea for active assignee -->
+                          <template x-if="!viewingEmployee && step.assigned_to===currentUser && !['Done','Completed'].includes(step.status)">
+                            <div class="w-full">
+                              <textarea x-ref="remTa" :rows="open ? 6 : 2" x-model="step._remark"
+                                @input.debounce.1000ms="autoSaveRemark(inq.id,step.id,step._remark,step)"
+                                placeholder="Required add at least 20 characters before changing status…"
+                                :class="'bg-white text-[#172B3A] border-l-[3px] ' + ((step._remark||'').trim().length >= 20 ? 'border-l-[#16803C]' : 'border-l-[#B42318]')"
+                                class="text-[11px] border border-[#E4E7EC] rounded-[6px] px-2 py-1.5 resize-none placeholder:text-[#B8CCED] focus:outline-none focus:border-[#059669] leading-[1.5] w-full"></textarea>
+                              <button type="button" x-show="hasMore || open"
+                                      @click="open = !open"
+                                      class="sp-tap-inline mt-0.5 inline-flex items-center gap-1 text-[10px] font-bold text-[#1268F3] hover:underline">
+                                <span x-text="open ? 'Show less' : 'Show more'"></span>
+                                <svg class="w-2.5 h-2.5 transition-transform" :class="open ? 'rotate-180' : ''" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5"><path d="M6 9l6 6 6-6"/></svg>
+                              </button>
+                            </div>
+                          </template>
+                          <!-- Read-only 2-line preview + Show more for completed/other users -->
+                          <template x-if="viewingEmployee || step.assigned_to!==currentUser || ['Done','Completed'].includes(step.status)">
+                            <div class="border border-[#E4E7EC] rounded-[6px] px-2 py-1.5 bg-[#F8FAFC] w-full">
+                              <div x-ref="remRo"
+                                   class="text-[11px] leading-[1.5] text-[#667085] whitespace-pre-line break-words"
+                                   :style="open ? '' : 'display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden;'"
+                                   x-text="(step._remark||'').trim() || '—'"></div>
+                              <button type="button" x-show="hasMore || open"
+                                      @click="open = !open"
+                                      class="sp-tap-inline mt-1 inline-flex items-center gap-1 text-[10px] font-bold text-[#1268F3] hover:underline">
+                                <span x-text="open ? 'Show less' : 'Show more'"></span>
+                                <svg class="w-2.5 h-2.5 transition-transform" :class="open ? 'rotate-180' : ''" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5"><path d="M6 9l6 6 6-6"/></svg>
+                              </button>
+                            </div>
+                          </template>
                         </div>
 
                         <!-- Task Status -->

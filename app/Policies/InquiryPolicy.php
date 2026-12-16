@@ -59,6 +59,12 @@ final class InquiryPolicy
         return ($user['name'] ?? '') !== '' && ($user['name'] ?? '') === $creatorName;
     }
 
+    /** Profile edit on Launch Project — admins or the inquiry creator. */
+    public function canUpdateProfile(array $user, ?string $creatorName): bool
+    {
+        return $this->canUpdateStage($user, $creatorName);
+    }
+
     public function canAddStep(array $user, ?string $creatorName, bool $isAssignedOnInquiry): bool
     {
         if ($this->isAdmin($user)) {

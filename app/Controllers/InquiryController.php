@@ -36,6 +36,19 @@ final class InquiryController
     }
 
     /** @param array<string,mixed> $body */
+    public function update(array $user, array $body): ServiceResult
+    {
+        return $this->service->update($user, $body);
+    }
+
+    /** Launch Project from a sales inquiry (Phase 6). */
+    /** @param array<string,mixed> $body */
+    public function launch(array $user, array $body): ServiceResult
+    {
+        return $this->service->launchFromSales($user, $body);
+    }
+
+    /** @param array<string,mixed> $body */
     public function action(array $user, string $action, array $body): ServiceResult
     {
         return $this->service->handleAction($user, $action, $body);

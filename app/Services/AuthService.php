@@ -66,8 +66,11 @@ final class AuthService
         }
 
         unset($_SESSION[$rk]);
+        $attendance = new AttendanceService($this->repo->pdo());
+        if (isset($_SESSION['user'])) $attendance->record('logout');
         session_regenerate_id(true);
 
+        $_SESSION['login_at'] = time();
         $_SESSION['user'] = [
             'id'    => $user['id'],
             'name'  => $user['name'],
@@ -75,6 +78,7 @@ final class AuthService
             'role'  => $user['role'],
         ];
 
+        $attendance->record('login');
         $this->repo->touchLastSeen((int)$user['id']);
 
         return ServiceResult::successFlat([
@@ -131,6 +135,7 @@ final class AuthService
     public function logout(): void
     {
         if (!empty($_SESSION['user']['id'])) {
+            (new AttendanceService($this->repo->pdo()))->record('logout');
             $this->repo->clearLastSeen((int)$_SESSION['user']['id']);
         }
         $_SESSION = [];

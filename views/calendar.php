@@ -183,17 +183,19 @@
       <?php endif; ?>
 
       <!-- Inquiries for selected day / month -->
-      <div class="bg-white rounded-[12px] border border-[#E4E7EC] p-4 sm:p-5" style="box-shadow:0 1px 4px rgba(7,29,43,0.04)">
+      <div x-data="{ inquiriesOpen: false }" class="bg-white rounded-[12px] border border-[#E4E7EC] p-4 sm:p-5" style="box-shadow:0 1px 4px rgba(7,29,43,0.04)">
         <div class="cal-sec-head">
-          <div class="cal-sec-title">
+          <button type="button" class="cal-sec-title text-left" @click="inquiriesOpen=!inquiriesOpen" :aria-expanded="inquiriesOpen" aria-controls="calendar-inquiry-list">
             <svg class="w-4 h-4 text-[#16803C] shrink-0"><use href="#icon-calendar"/></svg>
-            <h3 x-text="calDate ? 'Inquiries · '+calDateLabel : 'Inquiries · '+calMonthLabel"></h3>
+            <span class="text-[14px] font-bold text-[#172B3A]" x-text="calDate ? 'Inquiries · '+calDateLabel : 'Inquiries · '+calMonthLabel"></span>
             <span class="cal-sec-count" x-show="calInquiries.length" x-text="'('+calInquiries.length+')'"></span>
-          </div>
-          <button type="button" x-show="calDate" @click="calDate=''"
+            <svg class="w-3.5 h-3.5 shrink-0" :class="inquiriesOpen ? 'rotate-180' : ''" aria-hidden="true"><use href="#icon-chevron-down"/></svg>
+          </button>
+          <button type="button" x-show="inquiriesOpen && calDate" @click="calDate=''"
                   class="text-[11px] font-bold px-2.5 rounded-[8px] bg-[#F2F4F7] text-[#344054] hover:bg-[#E4E7EC] transition-colors shrink-0" style="height:30px">Whole month</button>
         </div>
 
+        <div id="calendar-inquiry-list" x-show="inquiriesOpen" x-cloak>
         <div x-show="calInquiries.length===0" class="flex flex-col items-center justify-center border border-dashed border-[#E4E7EC] rounded-[10px] text-center py-10 px-6">
           <svg class="w-7 h-7 text-[#D1D9E6] mb-2"><use href="#icon-calendar"/></svg>
           <div class="text-[13px] font-bold text-[#344054]">No inquiries created</div>
@@ -222,6 +224,7 @@
               </div>
             </div>
           </template>
+        </div>
         </div>
       </div>
 

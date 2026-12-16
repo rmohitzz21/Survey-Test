@@ -1,5 +1,5 @@
 <?php
-/** Sales Team — static Company Register UI (filters, Email Result modal, Add Record). */
+/** Sales Team — static Company Register UI (filters, Email Result modal, Add Lead). */
 ?>
     <!-- ── SALES TEAM = Company Register (aligned to Inquiry Register) ───── -->
     <div x-show="view==='sales_team'" x-cloak class="register-view min-w-0"
@@ -7,33 +7,14 @@
          @sp-open-add-record.window="openAddRecord()"
          style="font-family:'Segoe UI',Arial,sans-serif;color:var(--register-text, #192c40)">
 
-      <!-- Summary stats -->
-      <div class="cr-summary">
-        <span><b x-text="summary.companies"></b>Companies</span>
-        <span><b x-text="summary.clients"></b>Clients</span>
-        <span><b x-text="summary.vendors"></b>Vendors</span>
-        <span><b x-text="summary.freelancers"></b>Freelancers</span>
-      </div>
-
-      <!-- Filters — one row, Reset at end (same as register) -->
       <div class="cr-filters">
-        <select x-model="filters.role" class="cr-filter">
-          <option value="">All companies</option>
-          <option value="Client">Client</option>
-          <option value="Vendor">Vendor</option>
-          <option value="Freelancer">Freelancer</option>
-        </select>
-        <select x-model="filters.country" class="cr-filter">
-          <option value="">All countries</option>
-          <template x-for="c in countryOptions" :key="c"><option :value="c" x-text="c"></option></template>
-        </select>
         <select x-model="filters.owner" class="cr-filter">
           <option value="">All team members</option>
           <template x-for="m in teamMembers" :key="m"><option :value="m" x-text="m"></option></template>
         </select>
         <select x-model="filters.result" class="cr-filter">
           <option value="">All results</option>
-          <template x-for="r in resultFilterOptions" :key="r.id">
+          <template x-for="r in emailResultOptions" :key="r.id">
             <option :value="r.id" x-text="r.name"></option>
           </template>
         </select>
@@ -51,32 +32,30 @@
         <table class="cr-table">
           <thead>
             <tr>
-              <th style="width:25%">Company Name</th>
-              <th style="width:12%">Country</th>
-              <th style="width:19%">Industry</th>
-              <th style="width:17%">Website</th>
-              <th style="width:19%">Primary Email ID</th>
-              <th style="width:8%">Email Result</th>
+              <th scope="col" style="width:22%">Company Name</th>
+              <th scope="col" style="width:18%">Website URL</th>
+              <th scope="col" style="width:23%">Primary Email</th>
+              <th scope="col" style="width:23%">Secondary Email</th>
+              <th scope="col" style="width:14%">Email Result</th>
             </tr>
           </thead>
           <tbody>
             <template x-for="row in filteredRows" :key="row.id">
               <tr>
                 <td><button type="button" class="cr-company" @click="openCompanyDetails(row)" x-text="row.company"></button></td>
-                <td x-text="row.country || '—'"></td>
-                <td :class="!row.industry ? 'cr-muted' : ''" x-text="row.industry || 'Not added'"></td>
-                <td>
-                  <a x-show="row.website" :href="websiteHref(row.website)" target="_blank" rel="noopener" class="cr-link" x-text="row.website"></a>
-                  <span x-show="!row.website" class="cr-muted">—</span>
+                <td :title="row.website">
+                  <a x-show="row.website" :href="websiteHref(row.website)" target="_blank" rel="noopener noreferrer" class="cr-link" x-text="row.website"></a>
+                  <span x-show="!row.website">—</span>
                 </td>
-                <td x-text="row.email || '—'"></td>
+                <td :title="row.email" x-text="row.email || '—'"></td>
+                <td :title="row.secondaryEmail" x-text="row.secondaryEmail || '—'"></td>
                 <td>
                   <button type="button" @click="openEmailResult(row)" class="cr-result" :class="resultTone(row.result)" x-text="resultLabel(row.result)"></button>
                 </td>
               </tr>
             </template>
             <tr x-show="filteredRows.length===0">
-              <td colspan="6" class="cr-empty">No companies match these filters.</td>
+              <td colspan="5" class="cr-empty" x-text="loading ? 'Loading companies…' : (loadError || (rows.length ? 'No companies match these filters.' : 'No companies yet. Use Add Lead to create one.'))"></td>
             </tr>
           </tbody>
         </table>
@@ -84,19 +63,15 @@
 
       <style>
         /* Exact tokens from Inquiry Register company view */
-        .cr-summary{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:0;background:var(--register-surface, #fff);border:1px solid var(--register-line, #e2e8ef);border-radius:12px;padding:0;margin:0 0 18px;box-shadow:0 3px 12px #142c4403}
-        .cr-summary>span{display:flex;align-items:center;gap:14px;padding:18px 22px;font-size:13px;color:var(--register-muted, #708094)}
-        .cr-summary>span+span{border-left:1px solid var(--register-line, #e8edf3)}
-        .cr-summary b{font-size:24px;letter-spacing:-.8px;font-weight:600;line-height:1;color:var(--register-text, #172c43);margin:0;font-variant-numeric:tabular-nums}
 
-        .cr-filters{display:flex;flex-wrap:nowrap;align-items:center;gap:10px;margin:0 0 16px;overflow-x:auto;padding-bottom:2px}
-        .cr-filter{flex:0 0 auto;width:148px;min-height:40px;padding:8px 10px;font:600 14px/1.5 "Segoe UI",Arial,sans-serif;color:var(--register-text, #192c40);background:var(--register-surface, #fff);border:1px solid var(--register-line, #d6dde6);border-radius:5px;cursor:pointer}
+        .cr-filters{display:flex;flex-wrap:nowrap;align-items:center;gap:6px;margin:0 0 6px}
+        .cr-filter{flex:0 0 auto;width:auto;max-width:100%;min-height:30px;padding:3px 8px;font:500 12px/1.5 "Segoe UI",Arial,sans-serif;color:var(--register-text, #192c40);background:var(--register-surface, #fff);border:1px solid var(--register-line, #d6dde6);border-radius:5px;cursor:pointer}
         .cr-filter:focus{outline:2px solid var(--register-focus, #adc2ee);outline-offset:1px}
-        .cr-reset{flex:0 0 auto;min-height:40px;padding:8px 14px;font:600 14px/1.5 "Segoe UI",Arial,sans-serif;color:var(--register-text, #192c40);background:var(--register-surface, #fff);border:1px solid var(--register-line, #d9e0e8);border-radius:6px;cursor:pointer;white-space:nowrap}
+        .cr-reset{flex:0 0 auto;min-height:30px;padding:3px 9px;font:500 12px/1.5 "Segoe UI",Arial,sans-serif;color:var(--register-text, #192c40);background:var(--register-surface, #fff);border:1px solid var(--register-line, #d9e0e8);border-radius:6px;cursor:pointer;white-space:nowrap}
         .cr-reset:hover{background:var(--register-raised, #f3f6fa)}
 
         .cr-table-wrap{border:1px solid var(--register-line, #bcc7c0);border-top:2px solid var(--register-green, #217346);border-radius:0;box-shadow:none;background:var(--register-surface, #fff)}
-        .cr-table{width:100%;min-width:900px;border-collapse:collapse;table-layout:fixed;font-size:12px;font-family:"Segoe UI",Arial,sans-serif}
+        .cr-table{width:100%;min-width:620px;border-collapse:collapse;table-layout:fixed;font-size:12px;font-family:"Segoe UI",Arial,sans-serif}
         .cr-table th{background:var(--register-raised, #edf0ed);color:var(--register-text, #253b2d);border-bottom:1px solid var(--register-line, #b8c3bb);border-right:1px solid var(--register-line, #c8d0ca);font-size:12px;font-weight:600;letter-spacing:0;padding:4px 10px;line-height:20px;height:32px;white-space:nowrap;text-align:left}
         .cr-table td{background:var(--register-surface, #fff);color:var(--register-text, #26352d);border-right:1px solid var(--register-line, #d5dcd7);border-bottom:1px solid var(--register-line, #d5dcd7);padding:4px 10px;line-height:18px;height:32px;vertical-align:middle;text-align:left;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;font-size:12px;font-weight:400}
         .cr-table tr:hover td{background:var(--register-raised, #f7faf8)}
@@ -114,9 +89,6 @@
         .cr-tone-blue{color:var(--register-link, #245f99)}
         .cr-tone-muted{color:var(--register-muted, #6a7685)}
         @media(max-width:720px){
-          .cr-summary{grid-template-columns:repeat(2,minmax(0,1fr))}
-          .cr-summary>span{padding:16px 12px;font-size:12px}
-          .cr-summary b{font-size:23px}
           .cr-filters{flex-wrap:wrap}
           .cr-filter{width:auto;flex:1 1 130px}
         }
@@ -145,11 +117,6 @@
                 </template>
               </select>
             </div>
-            <div x-show="resultForm.result==='Other'">
-              <label class="block text-[10px] font-bold uppercase tracking-[0.04em] text-[#667085] mb-1">Please write</label>
-              <textarea x-model="resultForm.other" rows="3" maxlength="1000" placeholder="Write the result here"
-                        class="w-full text-[13px] border border-[#E4E7EC] rounded-[8px] px-3 py-2 focus:outline-none focus:border-[#1268F3] bg-white resize-none"></textarea>
-            </div>
             <p x-show="resultErr" class="text-[12px] font-semibold text-[#B42318]" x-text="resultErr"></p>
             <div class="flex justify-end">
               <button type="button" @click="saveEmailResult()"
@@ -176,14 +143,13 @@
             <div class="cd-grid">
               <div><span>Country</span><p x-text="detailVal(detailsRow?.country)"></p></div>
               <div><span>Industry</span><p x-text="detailVal(detailsRow?.industry)"></p></div>
-              <div><span>Contact type</span><p x-text="detailVal(detailsRow?.role)"></p></div>
+              <div><span>Contact type *</span><p x-text="contactTypeLabel(detailsRow?.role)"></p></div>
               <div><span>Can also work as vendor</span><p x-text="vendorLabel(detailsRow)"></p></div>
-              <div><span>Person name</span><p x-text="detailVal(detailsRow?.person)"></p></div>
               <div><span>Contact number</span><p x-text="detailVal(detailsRow?.phone)"></p></div>
             </div>
 
             <section class="cd-section">
-              <h4>Website</h4>
+              <h4>Website URL</h4>
               <a x-show="detailsRow?.website" :href="websiteHref(detailsRow?.website)" target="_blank" rel="noopener" class="cd-link" x-text="detailsRow?.website"></a>
               <p class="cd-sub" x-show="!detailsRow?.website">Not added</p>
             </section>
@@ -289,50 +255,59 @@
            style="background:#10263f78;backdrop-filter:blur(4px)"
            @click.self="closeAddRecord()"
            @keydown.escape.window="addOpen && closeAddRecord()">
-        <div class="ar-dialog" @click.stop role="dialog" aria-modal="true" aria-labelledby="ar-title">
-          <div class="ar-head">
-            <h2 id="ar-title" x-text="editingId ? 'Edit Record' : 'Add Record'"></h2>
-            <button type="button" class="ar-close" @click="closeAddRecord()">Close</button>
+        <div class="ar-dialog register-entry-dialog" @click.stop role="dialog" aria-modal="true" aria-labelledby="ar-title">
+          <div class="ar-head register-entry-head">
+            <h2 id="ar-title" x-text="editingId ? 'Edit Record' : 'Add Lead'"></h2>
+            <button type="button" class="ar-close register-entry-close" aria-label="Close form" @click="closeAddRecord()">✕</button>
           </div>
 
-          <form class="ar-body" @submit.prevent="saveAddRecord()">
-            <div class="ar-grid ar-grid-3">
-              <label class="ar-field"><span>Contact type</span>
-                <input type="text" x-model="addForm.contactType" placeholder="Client" list="ar-contact-types" autocomplete="off">
-                <datalist id="ar-contact-types">
-                  <option value="Client"></option>
-                  <option value="Vendor"></option>
-                  <option value="Freelancer"></option>
-                </datalist>
+          <form id="sales-record-form" class="ar-body" @submit.prevent="saveAddRecord()">
+            <div class="ar-grid ar-grid-2">
+              <label class="ar-field"><span>Company name *</span>
+                <input type="text" x-model="addForm.company" required maxlength="150" autocomplete="organization">
               </label>
-              <label class="ar-field"><span>Company name</span>
-                <input type="text" x-model="addForm.company" autocomplete="organization">
-              </label>
-              <label class="ar-field"><span>Country</span>
-                <input type="text" x-model="addForm.country" autocomplete="country-name">
-              </label>
-            </div>
-
-            <div class="ar-grid ar-grid-3">
-              <label class="ar-field"><span>Industry</span>
-                <input type="text" x-model="addForm.industry">
-              </label>
-              <label class="ar-field"><span>Website</span>
-                <input type="text" x-model="addForm.website" placeholder="company.com">
-              </label>
-              <label class="ar-field"><span>Person name</span>
-                <input type="text" x-model="addForm.person" autocomplete="name">
+              <label class="ar-field"><span>Website URL (optional)</span>
+                <input type="text" inputmode="url" autocomplete="url" maxlength="255" x-model="addForm.website" placeholder="company.com">
               </label>
             </div>
 
             <div class="ar-grid ar-grid-2">
               <template x-for="(em, ei) in addForm.emails" :key="em.id">
                 <label class="ar-field">
-                  <span x-text="ei === 0 ? 'Email ID 1' : ('Email ID ' + (ei + 1) + ' (optional)')"></span>
-                  <input type="email" x-model="em.value" maxlength="200" :placeholder="ei === 0 ? '' : 'optional'">
+                  <span x-text="ei === 0 ? 'Primary email *' : (ei === 1 ? 'Secondary email (optional)' : 'Email ID ' + (ei + 1))"></span>
+                  <input type="email" x-model="em.value" :required="ei === 0" maxlength="150" :placeholder="ei === 0 ? '' : 'optional'">
                 </label>
               </template>
             </div>
+            <p class="ar-hint">Each email address must be unique across all leads.</p>
+            <template x-if="editingId">
+              <div class="ar-body">
+                <div class="ar-grid ar-grid-3">
+              <label class="ar-field"><span>Contact type</span>
+                <select x-model="addForm.contactType" required>
+                  <option value="Client">Client</option>
+                  <option value="Vendor">Vendor</option>
+                  <option value="Freelancer">Freelance</option>
+                </select>
+              </label>
+              <label class="ar-field"><span>Country</span>
+                <input type="text" x-model="addForm.country" list="sales-record-countries" autocomplete="country-name" placeholder="Select or type a country">
+                <datalist id="sales-record-countries">
+                  <template x-for="country in countryChoices" :key="country">
+                    <option :value="country"></option>
+                  </template>
+                </datalist>
+              </label>
+              <label class="ar-field"><span>Industry</span>
+                <input type="text" x-model="addForm.industry" list="sales-record-industries" maxlength="120" placeholder="Select or add an industry">
+                <datalist id="sales-record-industries">
+                  <template x-for="industry in industryChoices" :key="industry">
+                    <option :value="industry"></option>
+                  </template>
+                </datalist>
+                <span role="status" x-show="industryChoicesError" x-text="industryChoicesError"></span>
+              </label>
+                </div>
             <button type="button" class="ar-link" x-show="addForm.emails.length < 4" @click="addEmailField()">Add email</button>
 
             <div class="ar-grid ar-grid-3">
@@ -363,6 +338,11 @@
               </div>
             </div>
 
+            <label class="ar-field">
+              <span>Other services (optional, separate with commas)</span>
+              <input type="text" x-model="addForm.otherServices">
+            </label>
+
             <label class="ar-check" x-show="!editingId || addForm.contactType === 'Client'">
               <input type="checkbox" x-model="addForm.alsoVendor">
               <span>Can also work as a vendor</span>
@@ -384,13 +364,15 @@
               <p class="ar-hint" x-text="addForm.files.length ? (addForm.files.length + ' file(s) attached') : 'No files attached.'"></p>
             </div>
 
-            <p class="ar-err" x-show="addErr" x-text="addErr"></p>
+              </div>
+            </template>
           </form>
 
           <div class="ar-foot-wrap">
-            <div class="ar-foot">
+            <div class="ar-foot register-entry-footer">
+              <p class="ar-err" role="alert" x-show="addErr" x-text="addErr"></p>
               <button type="button" class="ar-btn" @click="closeAddRecord()">Cancel</button>
-              <button type="button" class="ar-btn ar-btn-primary" @click="saveAddRecord()">Save Record</button>
+              <button type="submit" form="sales-record-form" class="ar-btn ar-btn-primary register-entry-save" :disabled="saving">Save Record</button>
             </div>
             <div class="ar-history" x-show="editingId" x-cloak>
               <button type="button" class="ar-history-toggle" @click="historyOpen=!historyOpen">
@@ -471,14 +453,8 @@
 <script>
 function salesTeamUi() {
   const EMAIL_RESULT_OPTIONS = [
-    { id: 'Not contacted', name: 'Not Emailed' },
     { id: 'Email sent', name: 'Email Sent' },
-    { id: 'Response received', name: 'Receive a response' },
-    { id: 'No reply yet', name: 'No Response' },
-    { id: 'Invalid email', name: 'Invalid Email' },
     { id: 'Opt-Out', name: 'Opt-Out' },
-    { id: 'Not interested', name: 'Not Interested' },
-    { id: 'Other', name: 'Other( Write Please)' },
   ];
   const RESULT_LABELS = {
     'Not contacted': 'Not Emailed',
@@ -496,54 +472,44 @@ function salesTeamUi() {
     'Response received': 'Receive a response',
     'Opt-Out': 'Opt-Out',
   };
-  const SERVICE_GROUPS = [
-    ['Research studies', ['Market Research', 'Quantitative Research', 'Qualitative Research', 'B2B Research']],
-    ['Surveys', ['Online Surveys & Panels', 'CATI / Telephone Surveys', 'Face-to-Face / CAPI', 'Mixed-Mode Surveys']],
-    ['Qualitative fieldwork', ['Focus Groups', 'In-Depth Interviews', 'Online Research Communities']],
-    ['Analysis & reporting', ['Quantitative Analysis', 'Qualitative Analysis', 'Report Writing', 'Dashboards & Visualisation']],
-    ['Language & data support', ['Translation & Localisation', 'Data Cleaning', 'Coding & Tabulation']],
-  ];
+  // ISO 3166-1 region codes. DisplayNames supplies the English labels.
+  const COUNTRY_CODES = (
+    'AD AE AF AG AI AL AM AO AQ AR AS AT AU AW AX AZ BA BB BD BE BF BG BH BI BJ BL BM BN BO BQ BR BS BT BV BW BY BZ ' +
+    'CA CC CD CF CG CH CI CK CL CM CN CO CR CU CV CW CX CY CZ DE DJ DK DM DO DZ EC EE EG EH ER ES ET FI FJ FK FM FO FR ' +
+    'GA GB GD GE GF GG GH GI GL GM GN GP GQ GR GS GT GU GW GY HK HM HN HR HT HU ID IE IL IM IN IO IQ IR IS IT JE JM JO JP ' +
+    'KE KG KH KI KM KN KP KR KW KY KZ LA LB LC LI LK LR LS LT LU LV LY MA MC MD ME MF MG MH MK ML MM MN MO MP MQ MR MS MT MU MV MW MX MY MZ ' +
+    'NA NC NE NF NG NI NL NO NP NR NU NZ OM PA PE PF PG PH PK PL PM PN PR PS PT PW PY QA RE RO RS RU RW ' +
+    'SA SB SC SD SE SG SH SI SJ SK SL SM SN SO SR SS ST SV SX SY SZ TC TD TF TG TH TJ TK TL TM TN TO TR TT TV TW TZ ' +
+    'UA UG UM US UY UZ VA VC VE VG VI VN VU WF WS YE YT ZA ZM ZW'
+  ).split(' ');
+  const regionNames = typeof Intl.DisplayNames === 'function' ? new Intl.DisplayNames(['en'], { type: 'region' }) : null;
+  const COUNTRY_NAMES = regionNames ? COUNTRY_CODES.map(code => regionNames.of(code)) : [];
 
-  // Demo seed aligned to Company Register look (10 / 6 / 6 / 0 with duals)
-  const seed = [
-    { id: 1,  company: 'Oakline Financial Research (Demo)', country: 'India', industry: 'Financial Services', website: 'https://company10.example', email: 'research@company10.example', emails: ['research@company10.example', 'projects@company10.example', 'sales@company10.example', 'operations@company10.example'], person: 'Kavya Rao', phone: '00000 00000', notes: 'Fictional company for previewing the register.', result: 'Project lost', role: 'Client', services: ['Data Cleaning', 'In-Depth Interviews', 'Market Research'], owner: 'Parthiv', foundBy: 'Parthiv', addedOn: '2026-11-18', lastEdited: '2026-11-18', month: '2026-03', alsoVendor: false, files: [], updates: [{ when: '18 Nov 2026', by: 'Parthiv', text: 'Demo company profile prepared for register preview.' }], linkedInquiries: ['India senior business leaders survey (Example)'] },
-    { id: 2,  company: 'Coastal Retail Group (Demo)', country: 'Australia', industry: 'Retail & E-commerce', website: 'https://company8.example', email: 'research@company8.example', emails: ['research@company8.example'], person: 'Mia Thompson', phone: '', notes: '', result: 'Not interested', role: 'Client', services: ['Online Surveys & Panels'], owner: 'Rahul Mehta', month: '2026-02', alsoVendor: true, files: [], updates: [{ when: '18 Feb 2026', by: 'Rahul Mehta', text: 'Client replied Not Interested.' }] },
-    { id: 3,  company: 'Atlas Mobility Studies (Demo)', country: 'Germany', industry: 'Automotive', website: 'https://company7.example', email: 'research@company7.example', emails: ['research@company7.example', 'ops@company7.example'], person: 'Lukas Weber', phone: '00000 70007', notes: '', result: 'Ready project', role: 'Client', services: ['Market Research'], owner: 'Amit Verma', month: '2026-01', alsoVendor: false, files: [], updates: [{ when: '12 Jan 2026', by: 'Amit Verma', text: 'Inquiry received — ready project.' }] },
-    { id: 4,  company: 'Straits Digital Research (Demo)', country: 'Singapore', industry: 'Technology & Software', website: 'https://company6.example', email: 'research@company6.example', emails: ['research@company6.example'], person: 'Wei Ling', phone: '', notes: '', result: 'Reciprocal partnership', role: 'Vendor', services: ['Quantitative Research'], owner: 'Sneha Patil', month: '2025-12', alsoVendor: false, files: [], updates: [{ when: '20 Dec 2025', by: 'Sneha Patil', text: 'Partnership discussion started.' }] },
-    { id: 5,  company: 'Brightpath Learning (Demo)', country: 'India', industry: 'Education', website: 'https://company5.example', email: 'research@company5.example', emails: ['research@company5.example'], person: 'Karan Mehta', phone: '', notes: '', result: 'Project won', role: 'Client', services: ['Qualitative Research'], owner: 'Priya Shah', month: '2026-03', alsoVendor: false, files: [], updates: [{ when: '01 Mar 2026', by: 'Priya Shah', text: 'Project Won.' }] },
-    { id: 6,  company: 'Harbor Health Insights (Demo)', country: 'United Kingdom', industry: 'Healthcare & Pharmaceuticals', website: 'https://company4.example', email: 'research@company4.example', emails: ['research@company4.example', 'projects@company4.example'], person: 'Emily Clarke', phone: '00000 40004', notes: '', result: 'Future India work', role: 'Vendor', services: ['CATI / Telephone Surveys', 'Market Research'], owner: 'Rahul Mehta', month: '2026-02', alsoVendor: false, files: [], updates: [{ when: '15 Feb 2026', by: 'Rahul Mehta', text: 'Flagged for future India work.' }] },
-    { id: 7,  company: 'Nordic Fieldwork AS', country: 'Norway', industry: 'Market Research', website: 'https://nordicfield.example', email: 'partners@nordicfield.example', emails: ['partners@nordicfield.example'], person: 'Ingrid Solberg', phone: '', notes: '', result: 'No reply yet', role: 'Vendor', services: ['Face-to-Face / CAPI'], owner: 'Sneha Patil', month: '2026-01', alsoVendor: false, files: [], updates: [{ when: '28 Jan 2026', by: 'Sneha Patil', text: 'First email sent — awaiting reply.' }] },
-    { id: 8,  company: 'Pacific Sample Co', country: 'Australia', industry: 'Market Research', website: 'https://pacificsample.example', email: 'hello@pacificsample.example', emails: ['hello@pacificsample.example'], person: 'Tom Harris', phone: '', notes: '', result: 'Not contacted', role: 'Client', services: ['Online Surveys & Panels'], owner: 'Amit Verma', month: '2025-11', alsoVendor: true, files: [], updates: [] },
-    { id: 9,  company: 'Northbridge Fieldwork (Demo)', country: 'United Kingdom', industry: 'Market Research', website: 'https://company2.example', email: 'research@company2.example', emails: ['research@company2.example', 'projects@company2.example', 'sales@company2.example', 'operations@company2.example'], person: 'James Carter', phone: '00000 00000', notes: '', result: 'Email sent', role: 'Vendor', services: ['Market Research', 'Quantitative Research', 'Online Surveys & Panels'], owner: 'Priya Shah', month: '2026-03', alsoVendor: false, files: [], updates: [{ when: '04 Dec 2026', by: 'Priya Shah', text: 'Company profile updated with additional emails and services.' }, { when: '20 Nov 2026', by: 'Rahul Mehta', text: 'Initial vendor record created.' }] },
-    { id: 10, company: 'Vista Panel Group (Demo)', country: 'Singapore', industry: 'Market Research', website: 'https://company3.example', email: 'research@company3.example', emails: ['research@company3.example'], person: 'Aisha Tan', phone: '', notes: '', result: 'Not contacted', role: 'Client', services: ['Report Writing'], owner: 'Rahul Mehta', month: '2026-02', alsoVendor: false, files: [], updates: [] },
+  const SERVICE_GROUPS = [
+    ["Research studies", ["Market Research", "Quantitative Research", "Qualitative Research", "Social & Public Research", "Environmental Research", "Brand Research", "Customer Experience Research", "B2B Research"]],
+    ["Planning & design", ["Research Design", "Questionnaire Design", "Sample Planning", "Desk Research", "Screener Design", "Discussion Guide Design", "Pilot Studies", "Quota Planning"]],
+    ["Surveys", ["Online Surveys & Panels", "CATI / Telephone Surveys", "Face-to-Face / CAPI", "Mixed-Mode Surveys", "Intercept Surveys", "Longitudinal Surveys", "Employee Surveys", "Customer Satisfaction Surveys"]],
+    ["Qualitative fieldwork", ["Focus Groups", "In-Depth Interviews", "Diary Studies", "Ethnography & Observation", "Online Research Communities", "Online Focus Groups", "Shop-Along Interviews", "Home Visits"]],
+    ["Recruitment & operations", ["Participant Recruitment", "Consumer Recruitment", "B2B Recruitment", "Healthcare Recruitment", "Specialist Audience Recruitment", "Respondent Verification", "Interview Scheduling", "Incentive Management"]],
+    ["Product & retail", ["Product Testing", "Concept Testing", "Packaging Testing", "Central Location Testing", "Home Use Testing", "Sensory Testing", "Mystery Shopping", "Retail Audits"]],
+    ["UX & digital research", ["UX / Usability Testing", "Remote Usability Testing", "Moderated Usability Testing", "Unmoderated Usability Testing", "Prototype Testing", "Website & App Research", "Customer Journey Research", "Accessibility Research"]],
+    ["Survey programming", ["Survey Programming", "Questionnaire Scripting", "Complex Routing", "Survey Quota Setup", "Survey Hosting", "Mobile Survey Design", "Survey Testing & QA", "Data Export Setup"]],
+    ["Language & data support", ["Translation & Localisation", "Transcription", "Interpretation", "Back Translation", "Data Cleaning", "Coding & Tabulation", "Open-Ended Coding", "Survey Weighting"]],
+    ["Analysis & reporting", ["Quantitative Analysis", "Qualitative Analysis", "Report Writing", "Dashboards & Visualisation", "Social Listening", "Statistical Analysis", "Research Presentations", "Multi-Country Coordination"]],
   ];
+  const STANDARD_SERVICES = new Set(SERVICE_GROUPS.flatMap(([, services]) => services));
 
   return {
-    rows: seed,
-    filters: { role: '', country: '', owner: '', result: '', month: '' },
-    teamMembers: ['Priya Shah', 'Rahul Mehta', 'Amit Verma', 'Sneha Patil'],
+    rows: [],
+    loading: false,
+    loadError: '',
+    saving: false,
+    filters: { owner: '', result: '', month: '' },
     serviceGroups: SERVICE_GROUPS,
     emailResultOptions: EMAIL_RESULT_OPTIONS,
-    resultFilterOptions: [
-      ...EMAIL_RESULT_OPTIONS,
-      { id: 'Future India work', name: 'Future work' },
-      { id: 'Reciprocal partnership', name: 'Partnership' },
-      { id: 'Ready project', name: 'Inquiry received' },
-      { id: 'Project won', name: 'Won' },
-      { id: 'Project lost', name: 'Lost' },
-      { id: 'Interested', name: 'Interested' },
-    ],
-    monthOptions: [
-      { v: '2026-03', l: 'Mar 2026' },
-      { v: '2026-02', l: 'Feb 2026' },
-      { v: '2026-01', l: 'Jan 2026' },
-      { v: '2025-12', l: 'Dec 2025' },
-      { v: '2025-11', l: 'Nov 2025' },
-      { v: '2025-10', l: 'Oct 2025' },
-    ],
     resultOpen: false,
     resultErr: '',
-    resultForm: { id: null, company: '', result: 'Not contacted', other: '' },
+    resultForm: { id: null, company: '', result: 'Email sent' },
     detailsOpen: false,
     detailsRow: null,
     detailsUpdatesOpen: false,
@@ -556,9 +522,47 @@ function salesTeamUi() {
     _emailSeq: 1,
     addForm: {
       contactType: 'Client', company: '', country: '', industry: '', website: '', person: '',
-      emails: [{ id: 1, value: '' }], phone: '', services: [], alsoVendor: false, notes: '', files: [], updates: [],
+      emails: [{ id: 1, value: '' }], phone: '', services: [], otherServices: '', alsoVendor: false, notes: '',
+      files: [], pendingFiles: [], updates: [],
     },
 
+    init() {
+      // Parent spApp exposes `view` on the Alpine scope chain (not $root — that is the DOM node).
+      this.$watch('view', page => { if (page === 'sales_team') this.reload(); });
+      if (this.view === 'sales_team') this.reload();
+    },
+
+    get teamMembers() {
+      const root = this.$root;
+      if (root && Array.isArray(root.assignableAccounts) && root.assignableAccounts.length) {
+        return root.assignableAccounts.map(a => a.name);
+      }
+      return [...new Set(this.rows.map(r => r.owner).filter(Boolean))].sort();
+    },
+    get monthOptions() {
+      const set = new Set(this.rows.map(r => r.month).filter(Boolean));
+      return [...set].sort().reverse().map(v => {
+        const [y, m] = v.split('-');
+        const months = ['Jan','Feb','Mar','Apr','May','Jun','Jul','Aug','Sep','Oct','Nov','Dec'];
+        return { v, l: (months[Number(m) - 1] || m) + ' ' + y };
+      });
+    },
+    industryChoices: [],
+    industryChoicesError: '',
+    async loadIndustryChoices() {
+      this.industryChoicesError = '';
+      try {
+        const response = await this.api('industries', {});
+        if (!response.ok || !Array.isArray(response.data)) throw new Error('Industry lookup failed');
+        this.industryChoices = response.data;
+      } catch (_) {
+        this.industryChoicesError = 'Industry suggestions could not load. You can still type an industry.';
+      }
+    },
+    get countryChoices() {
+      return [...new Set([...COUNTRY_NAMES, ...this.countryOptions])]
+        .sort((a, b) => a.localeCompare(b, 'en'));
+    },
     get countryOptions() {
       return [...new Set(this.rows.map(r => r.country).filter(Boolean))].sort();
     },
@@ -568,10 +572,6 @@ function salesTeamUi() {
     get filteredRows() {
       const f = this.filters;
       return this.rows.filter(r => {
-        if (f.role === 'Client' && !this.isClient(r)) return false;
-        if (f.role === 'Vendor' && !this.isVendor(r)) return false;
-        if (f.role === 'Freelancer' && !this.isFreelancer(r)) return false;
-        if (f.country && r.country !== f.country) return false;
         if (f.owner && r.owner !== f.owner) return false;
         if (f.result && r.result !== f.result) return false;
         if (f.month && r.month !== f.month) return false;
@@ -588,14 +588,86 @@ function salesTeamUi() {
       };
     },
 
+    toast(msg, type) {
+      if (this.addToast) this.addToast(msg, type || 'success');
+    },
+    async api(action, body) {
+      const r = await fetch('api/companies.php', {
+        method: 'POST',
+        headers: spHeaders(true),
+        body: JSON.stringify({ action, ...(body || {}) }),
+      });
+      const d = await r.json().catch(() => ({ ok: false, message: 'Invalid server response.' }));
+      if (d.csrf) window.__spCsrf = d.csrf;
+      if (d.ok && ['create','add_update','assign','reassign'].includes(action)) window.dispatchEvent(new Event('sales-notifications'));
+      d._http = r.status;
+      return d;
+    },
+    mapListRow(c) {
+      const created = String(c.created_at || '').slice(0, 10);
+      return {
+        id: c.id,
+        code: c.code || '',
+        company: c.company_name,
+        country: c.country || '',
+        industry: c.industry || '',
+        website: c.website || '',
+        email: c.primary_email || '',
+        secondaryEmail: c.secondary_email || '',
+        emails: c.emails || (c.primary_email ? [c.primary_email] : []),
+        result: c.outreach_result || 'Not contacted',
+        role: c.contact_role || 'Client',
+        alsoVendor: !!c.also_vendor,
+        owner: c.handled_by_name || c.created_by_name || '',
+        foundBy: c.created_by_name || '',
+        person: c.contact_person || '',
+        phone: c.phone || '',
+        notes: c.notes || '',
+        services: c.services || [],
+        files: (c.files || []).map(f => f.name || f),
+        fileRows: c.files || [],
+        updates: (c.updates || []).map(u => ({ when: u.when, by: u.by, text: u.text })),
+        linkedInquiries: c.linked_inquiries || [],
+        addedOn: created,
+        lastEdited: String(c.updated_at || '').slice(0, 10),
+        month: created ? created.slice(0, 7) : '',
+      };
+    },
+    mapDetail(c) {
+      const row = this.mapListRow(c);
+      row.emails = c.emails || [];
+      row.services = c.services || [];
+      row.files = (c.files || []).map(f => f.name || f);
+      row.fileRows = c.files || [];
+      row.updates = (c.updates || []).map(u => ({ when: u.when, by: u.by, text: u.text }));
+      row.person = c.contact_person || '';
+      row.phone = c.phone || '';
+      row.notes = c.notes || '';
+      return row;
+    },
+    async reload() {
+      this.loading = true;
+      this.loadError = '';
+      try {
+        const d = await this.api('list', {});
+        if (!d.ok) {
+          this.loadError = d.message || 'Could not load companies.';
+          this.rows = [];
+          return;
+        }
+        this.rows = (d.data || []).map(c => this.mapListRow(c));
+      } catch (e) {
+        this.loadError = 'Could not load companies.';
+        this.rows = [];
+      } finally {
+        this.loading = false;
+      }
+    },
     resetFilters() {
-      this.filters = { role: '', country: '', owner: '', result: '', month: '' };
+      this.filters = { owner: '', result: '', month: '' };
     },
-    resultLabel(id) {
-      return RESULT_LABELS[id] || id || 'Not Emailed';
-    },
+    resultLabel(id) { return RESULT_LABELS[id] || id || 'Not Emailed'; },
     resultTone(id) {
-      // Match register statusTag tones
       if (['Won', 'Project won', 'Ready project'].includes(id)) return 'cr-tone-green';
       if (['Lost', 'Project lost', 'Not interested', 'Invalid email', 'Opt-Out'].includes(id)) return 'cr-tone-red';
       if (id === 'Future India work') return 'cr-tone-amber';
@@ -610,31 +682,39 @@ function salesTeamUi() {
       this.resultForm = {
         id: row.id,
         company: row.company,
-        result: EMAIL_RESULT_OPTIONS.some(o => o.id === row.result) ? row.result : 'Not contacted',
-        other: row.emailResultNote || '',
+        result: EMAIL_RESULT_OPTIONS.some(o => o.id === row.result) ? row.result : 'Email sent',
       };
       this.resultErr = '';
       this.resultOpen = true;
     },
-    saveEmailResult() {
+    async saveEmailResult() {
       this.resultErr = '';
-      if (this.resultForm.result === 'Other' && !String(this.resultForm.other || '').trim()) {
-        this.resultErr = 'Please write the result.';
-        return;
-      }
-      const row = this.rows.find(r => r.id === this.resultForm.id);
-      if (row) {
-        row.result = this.resultForm.result;
-        row.emailResultNote = this.resultForm.result === 'Other' ? String(this.resultForm.other).trim() : '';
-      }
-      this.resultOpen = false;
-      if (typeof Alpine !== 'undefined' && this.$root && this.$root.addToast) {
-        this.$root.addToast('Email result updated (preview only)');
+      this.saving = true;
+      try {
+        const d = await this.api('outreach', {
+          id: this.resultForm.id,
+          result: this.resultForm.result,
+        });
+        if (!d.ok) {
+          this.resultErr = d.message || 'Could not save result.';
+          return;
+        }
+        const row = this.rows.find(r => r.id === this.resultForm.id);
+        if (row) row.result = d.outreach_result;
+        this.resultOpen = false;
+        this.toast('Email result updated');
+      } finally {
+        this.saving = false;
       }
     },
     detailVal(v) {
       const s = String(v || '').trim();
       return s || 'Not added';
+    },
+    contactTypeLabel(v) {
+      const s = String(v || '').trim();
+      if (!s) return 'Not added';
+      return s === 'Freelancer' ? 'Freelance' : s;
     },
     vendorLabel(row) {
       if (!row) return 'Not added';
@@ -663,11 +743,17 @@ function salesTeamUi() {
       const months = ['Jan','Feb','Mar','Apr','May','Jun','Jul','Aug','Sep','Oct','Nov','Dec'];
       return String(d.getDate()).padStart(2, '0') + ' ' + months[d.getMonth()] + ' ' + d.getFullYear();
     },
-    openCompanyDetails(row) {
-      this.detailsRow = row;
+    async openCompanyDetails(row) {
+      this.detailsOpen = true;
       this.detailsUpdatesOpen = false;
       this.detailsInquiriesOpen = false;
-      this.detailsOpen = true;
+      this.detailsRow = row;
+      const d = await this.api('detail', { id: row.id });
+      if (d.ok && d.data) {
+        this.detailsRow = this.mapDetail(d.data);
+        const i = this.rows.findIndex(r => r.id === row.id);
+        if (i >= 0) this.rows[i] = { ...this.rows[i], ...this.detailsRow };
+      }
     },
     closeCompanyDetails() {
       this.detailsOpen = false;
@@ -684,7 +770,8 @@ function salesTeamUi() {
       this._emailSeq = 1;
       return {
         contactType: 'Client', company: '', country: '', industry: '', website: '', person: '',
-        emails: [{ id: 1, value: '' }], phone: '', services: [], alsoVendor: false, notes: '', files: [], updates: [],
+        emails: [{ id: 1, value: '' }, { id: 2, value: '' }], phone: '', services: [], otherServices: '', alsoVendor: false, notes: '',
+        files: [], pendingFiles: [], updates: [],
       };
     },
     emailsFromRow(row) {
@@ -707,28 +794,32 @@ function salesTeamUi() {
       this.addErr = '';
       this.addOpen = true;
     },
-    openEditRecord(row) {
+    async openEditRecord(row) {
+      void this.loadIndustryChoices();
       this.editingId = row.id;
       this.historyOpen = false;
-      this._emailSeq = 0;
-      this.addForm = {
-        contactType: row.role || 'Client',
-        company: row.company || '',
-        country: row.country || '',
-        industry: row.industry || '',
-        website: row.website || '',
-        person: row.person || '',
-        emails: this.emailsFromRow(row),
-        phone: row.phone || '',
-        services: [...(row.services || [])],
-        alsoVendor: !!row.alsoVendor,
-        notes: row.notes || '',
-        files: [...(row.files || [])],
-        updates: [...(row.updates || [])],
-      };
-      this.servicePickerOpen = false;
       this.addErr = '';
+      this.servicePickerOpen = false;
       this.addOpen = true;
+      const d = await this.api('detail', { id: row.id });
+      const src = (d.ok && d.data) ? this.mapDetail(d.data) : row;
+      this.addForm = {
+        contactType: src.role || 'Client',
+        company: src.company || '',
+        country: src.country || '',
+        industry: src.industry || '',
+        website: src.website || '',
+        person: src.person || '',
+        emails: this.emailsFromRow(src),
+        phone: src.phone || '',
+        services: (src.services || []).filter(name => STANDARD_SERVICES.has(name)),
+        otherServices: (src.services || []).filter(name => !STANDARD_SERVICES.has(name)).join(', '),
+        alsoVendor: !!src.alsoVendor,
+        notes: src.notes || '',
+        files: [...(src.files || [])],
+        pendingFiles: [],
+        updates: [...(src.updates || [])],
+      };
     },
     closeAddRecord() {
       this.addOpen = false;
@@ -749,16 +840,15 @@ function salesTeamUi() {
     },
     onAddFiles(e) {
       const files = Array.from(e.target.files || []);
-      const names = files.slice(0, 10).map(f => f.name);
-      this.addForm.files = [...this.addForm.files, ...names].slice(0, 10);
+      const room = 10 - this.addForm.pendingFiles.length;
+      files.slice(0, Math.max(0, room)).forEach(f => {
+        this.addForm.pendingFiles.push(f);
+        this.addForm.files.push(f.name);
+      });
       e.target.value = '';
     },
-    fmtUpdateWhen() {
-      const d = new Date();
-      const months = ['Jan','Feb','Mar','Apr','May','Jun','Jul','Aug','Sep','Oct','Nov','Dec'];
-      return String(d.getDate()).padStart(2, '0') + ' ' + months[d.getMonth()] + ' ' + d.getFullYear();
-    },
-    saveAddRecord() {
+    async saveAddRecord() {
+      if (this.saving) return;
       this.addErr = '';
       this.servicePickerOpen = false;
       if (!String(this.addForm.company || '').trim()) {
@@ -766,58 +856,58 @@ function salesTeamUi() {
         return;
       }
       const emails = this.addForm.emails.map(e => String(e.value || '').trim()).filter(Boolean).slice(0, 4);
-      const email = emails[0] || '';
-      const payload = {
+      if (!this.addForm.emails[0]?.value.trim()) {
+        this.addErr = 'Primary email is required.';
+        return;
+      }
+      if (new Set(emails.map(email => email.toLowerCase())).size !== emails.length) {
+        this.addErr = 'Each email address must be different.';
+        return;
+      }
+      const body = {
         company: String(this.addForm.company).trim(),
+        contactType: this.editingId ? this.addForm.contactType : 'Client',
         country: String(this.addForm.country || '').trim(),
         industry: String(this.addForm.industry || '').trim(),
         website: String(this.addForm.website || '').trim(),
-        email,
-        emails,
-        role: this.addForm.contactType || 'Client',
-        services: [...this.addForm.services],
-        alsoVendor: !!this.addForm.alsoVendor,
         person: String(this.addForm.person || '').trim(),
         phone: String(this.addForm.phone || '').trim(),
         notes: String(this.addForm.notes || '').trim(),
-        files: [...(this.addForm.files || [])],
+        emails,
+        services: [...this.addForm.services, ...this.addForm.otherServices.split(',').map(name => name.trim()).filter(Boolean)],
+        alsoVendor: !!this.addForm.alsoVendor,
       };
-
-      if (this.editingId) {
-        const row = this.rows.find(r => r.id === this.editingId);
-        if (row) {
-          Object.assign(row, payload);
-          row.lastEdited = new Date().toLocaleDateString('en-CA');
-          const updates = Array.isArray(row.updates) ? row.updates : [];
-          updates.unshift({
-            when: this.fmtUpdateWhen(),
-            by: this.teamMembers[0] || 'Team',
-            text: 'Record details updated.',
-          });
-          row.updates = updates;
+      const wasEdit = !!this.editingId;
+      this.saving = true;
+      try {
+        const d = wasEdit
+          ? await this.api('update', { id: this.editingId, ...body })
+          : await this.api('create', body);
+        if (!d.ok) {
+          this.addErr = d.message || 'Could not save record.';
+          return;
         }
+        const id = d.id || this.editingId;
+        if (this.addForm.pendingFiles.length && id) {
+          await this.uploadPendingFiles(id);
+        }
+        await this.reload();
         this.closeAddRecord();
-        if (this.$root && this.$root.addToast) {
-          this.$root.addToast('Record updated (preview only — not saved to server)');
-        }
-        return;
+        this.toast(wasEdit ? 'Record updated' : 'Record added');
+      } catch (_) {
+        this.addErr = 'Could not confirm the save. Check the Company Register before retrying.';
+      } finally {
+        this.saving = false;
       }
-
-      const nextId = Math.max(0, ...this.rows.map(r => r.id)) + 1;
-      const now = new Date();
-      const month = now.getFullYear() + '-' + String(now.getMonth() + 1).padStart(2, '0');
-      this.rows.unshift({
-        id: nextId,
-        ...payload,
-        result: 'Not contacted',
-        owner: this.teamMembers[0] || 'Team',
-        month,
-        updates: [],
-      });
-      this.closeAddRecord();
-      if (this.$root && this.$root.addToast) {
-        this.$root.addToast('Record added (preview only — not saved to server)');
-      }
+    },
+    async uploadPendingFiles(companyId) {
+      const fd = new FormData();
+      fd.append('action', 'upload');
+      fd.append('id', String(companyId));
+      this.addForm.pendingFiles.forEach(f => fd.append('files[]', f));
+      const res = await fetch('api/companies.php', { method: 'POST', headers: spHeaders(false), body: fd });
+      const d = await res.json().catch(() => ({ ok: false }));
+      if (!d.ok) this.toast(d.message || 'Record saved, but file upload failed', 'info');
     },
   };
 }

@@ -17,7 +17,14 @@ if ($method === 'GET') {
 }
 
 if ($method === 'POST') {
-    $result = $ctrl->create($user, $b);
+    $action = (string)($b['action'] ?? '');
+    if ($action === 'launch') {
+        $result = $ctrl->launch($user, $b);
+    } elseif ($action === 'update') {
+        $result = $ctrl->update($user, $b);
+    } else {
+        $result = $ctrl->create($user, $b);
+    }
     json_response($result->toArray(), $result->http);
 }
 

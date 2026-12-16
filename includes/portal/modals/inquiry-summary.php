@@ -36,13 +36,12 @@
 
       <!-- ── Requirement ── -->
       <template x-if="stripHtml(summaryFor?.requirement||'').trim()">
-        <div class="border border-[#E4E7EC] rounded-[10px] px-4 py-3 overflow-hidden">
+        <div class="border border-[#E4E7EC] rounded-[10px] px-4 py-3 shrink-0">
           <div class="text-[9px] font-bold uppercase tracking-[0.06em] text-[#98A2B3] mb-1.5">Requirement</div>
           <div class="text-[12px] text-[#344054] leading-[1.7] rich-editor min-w-0"
-               :style="_reqExpanded ? 'overflow-wrap:anywhere;word-break:break-word;max-height:320px;overflow-y:auto;padding-right:4px' : 'overflow-wrap:anywhere;word-break:break-word'"
-               :class="!_reqExpanded ? 'line-clamp-6' : ''"
+               :style="_reqExpanded ? 'overflow-wrap:anywhere;word-break:break-word' : 'display:-webkit-box;-webkit-line-clamp:6;-webkit-box-orient:vertical;overflow:hidden;overflow-wrap:anywhere;word-break:break-word'"
                x-html="linkify(summaryFor?.requirement||'')"></div>
-          <button x-show="stripHtml(summaryFor?.requirement||'').length>200" @click="_reqExpanded=!_reqExpanded" class="text-[11px] font-semibold mt-1.5 text-[#1268F3] hover:underline" x-text="_reqExpanded?'Show less':'Read more'"></button>
+          <button type="button" x-show="stripHtml(summaryFor?.requirement||'').length>200" @click="_reqExpanded=!_reqExpanded" class="sp-tap-inline text-[11px] font-semibold mt-1.5 text-[#1268F3] hover:underline" x-text="_reqExpanded?'Show less':'View more'"></button>
         </div>
       </template>
 

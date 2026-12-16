@@ -6,7 +6,7 @@
          _mob ? 'translate-x-0 shadow-xl md:shadow-none' : '-translate-x-full md:translate-x-0',
          (collapsed && !_mob) ? 'is-collapsed' : ''
        ]"
-       :style="(collapsed && !_mob) ? 'width:64px' : 'width:240px'">
+       :style="(collapsed && !_mob) ? 'width:64px' : 'width:216px'">
 
   <!-- Brand. height:56px inline, NOT h-[56px] — that class is absent from the stale
        app.css build, so the bar collapsed to the logo's height and its bottom border
@@ -14,12 +14,18 @@
   <div class="border-b border-[#E4E7EC] shrink-0 flex items-center"
        :class="collapsed ? 'justify-center px-2' : ''"
        :style="'height:56px'+(collapsed ? '' : ';padding-left:18px;padding-right:18px')">
-    <template x-if="collapsed">
-      <svg width="28" height="28" viewBox="0 0 40 40" fill="none" aria-hidden="true"><circle cx="20" cy="20" r="17" stroke="#1D3461" stroke-width="3"/><circle cx="20" cy="20" r="7" fill="#1D3461"/></svg>
-    </template>
-    <template x-if="!collapsed">
-      <svg width="168" height="32" viewBox="0 0 300 52" fill="none" aria-hidden="true"><circle cx="26" cy="26" r="22" stroke="#1D3461" stroke-width="3.2"/><circle cx="26" cy="26" r="9" fill="#1D3461"/><text x="58" y="31" font-family="'Inter',system-ui" font-size="28" font-weight="700" fill="#1D3461" letter-spacing="-0.3">Survey Pacific</text><text x="59" y="46" font-family="'Inter',system-ui" font-size="10.5" font-weight="400" fill="#1D3461" letter-spacing="1.4">Global Research Execution Partner</text></svg>
-    </template>
+    <a href="<?= htmlspecialchars($spPageHrefs['dashboard'] ?? 'index.php', ENT_QUOTES, 'UTF-8') ?>"
+       aria-label="Dashboard"
+       @click="navigateSidebar($event, 'dashboard')"
+       class="inline-flex items-center min-w-0"
+       :class="collapsed ? 'justify-center' : ''">
+      <template x-if="collapsed">
+        <svg width="28" height="28" viewBox="0 0 40 40" fill="none" aria-hidden="true"><circle cx="20" cy="20" r="17" stroke="#1D3461" stroke-width="3"/><circle cx="20" cy="20" r="7" fill="#1D3461"/></svg>
+      </template>
+      <template x-if="!collapsed">
+        <svg width="168" height="32" viewBox="0 0 300 52" fill="none" aria-hidden="true"><circle cx="26" cy="26" r="22" stroke="#1D3461" stroke-width="3.2"/><circle cx="26" cy="26" r="9" fill="#1D3461"/><text x="58" y="31" font-family="'Inter',system-ui" font-size="28" font-weight="700" fill="#1D3461" letter-spacing="-0.3">Survey Pacific</text><text x="59" y="46" font-family="'Inter',system-ui" font-size="10.5" font-weight="400" fill="#1D3461" letter-spacing="1.4">Global Research Execution Partner</text></svg>
+      </template>
+    </a>
   </div>
 
   <?php
@@ -27,10 +33,13 @@
   // $badgeTone = 'danger' | 'warn'.
   $navBtn = function (string $id, string $label, string $icon, ?string $badgeAlpine = null, string $badgeTone = 'danger', ?string $board = null) use ($spPageHrefs) {
     $url = $spPageHrefs[$id] ?? '#';
-    $active = "view==='$id'";
+    // Dashboard home is index.php with no board; Launch/Internal use ?board=.
+    $active = $id === 'dashboard'
+      ? "(view==='dashboard' && !boardActive)"
+      : "view==='$id'";
     if ($board !== null) {
       $url .= '?board=' . rawurlencode($board);
-      $active = "(view==='dashboard' || view==='inquiries') && dashBoard==='$board'";
+      $active = "(view==='dashboard' || view==='inquiries') && boardActive && dashBoard==='$board'";
     }
     $href = htmlspecialchars($url, ENT_QUOTES, 'UTF-8');
     $toneCls = $badgeTone === 'warn'
@@ -115,46 +124,28 @@
   ?>
 
   <!-- Nav (scrolls when the list is long) -->
-  <nav class="sp-scroll flex-1 overflow-y-auto py-2 px-2 space-y-0.5">
+  <nav aria-label="Portal navigation" class="sp-sidebar-nav sp-scroll flex-1 overflow-y-auto py-2 px-2 space-y-0.5">
 
     <div class="sp-register-links">
-    <?php $navBtn('sales_team', 'Sales Team', 'users'); ?>
-    <?php $navBtn('new_inquiry', 'New Inquiry', 'mail'); ?>
+    <?php $navBtn('dashboard', 'Dashboard', 'layout-dashboard'); ?>
+    <?php $navBtn('sales_team', 'Add Lead', 'users'); ?>
+    <?php $navBtn('new_inquiry', 'Add Inquiry', 'mail'); ?>
     <?php $navBtn('dashboard', 'Launch Project', 'briefcase', null, 'danger', 'client'); ?>
     <?php $navBtn('dashboard', 'Internal Task', 'check-square', null, 'danger', 'internal'); ?>
     <?php $navBtn('messages', 'Chat', 'message-circle', 'unreadMessages'); ?>
-    </div>
-
-    <?php $navGroup('work', 'Work', 'layout-dashboard', $workBadgeExpr); ?>
-    <?php $navBtn('dashboard', 'Dashboard', 'layout-dashboard'); ?>
-    <?php $navBtn('tasks', 'My Tasks', 'check-square'); ?>
+    <?php if (($user['role'] ?? '') !== 'Client') $navBtn('attendance', 'Attendance', 'clock'); ?>
     <?php $navBtn('calendar', 'Calendar', 'calendar'); ?>
     <?php $navBtn('reminders', 'Reminders', 'clock', $remindBadge === '0' ? null : $remindBadge); ?>
     <?php $navBtn('notes', 'My Diary', 'sticky-note'); ?>
     <?php $navBtn('resources', 'Company Document', 'folder'); ?>
-    <?php $navGroupEnd(); ?>
-
-    <?php $navGroup('insight', 'Insight', 'bar-chart-2'); ?>
     <?php $navBtn('reports', 'Reports', 'file-text'); ?>
-    <?php $navGroupEnd(); ?>
-
     <?php if (($user['role'] ?? '') !== 'Client'): ?>
-    <?php
-      $teamBadge = is_admin()
-        ? '(pendingLeaves||0)+(pendingCount||0)'
-        : 'myWarnings';
-      $navGroup('team', 'Team', 'users', $teamBadge, 'warn');
-    ?>
-    <?php $navBtn('teams', 'Teams', 'users'); ?>
     <?php $navBtn('leave', 'Leave', 'briefcase', is_admin() ? 'pendingLeaves' : null, 'warn'); ?>
     <?php $navBtn('warnings', 'Warnings', 'alert-circle', is_admin() ? null : 'myWarnings'); ?>
     <?php if (is_admin()): ?>
     <?php $navBtn('approvals', 'Users', 'shield-check', 'pendingCount', 'warn'); ?>
     <?php endif; ?>
-    <?php $navGroupEnd(); ?>
     <?php endif; ?>
-
-    <div class="sp-register-links">
     <?php $navBtn('announcements', 'Announcements', 'megaphone', 'unreadAnnouncements'); ?>
     <?php $navBtn('data', 'Data', 'database'); ?>
     </div>

@@ -45,46 +45,37 @@
               <span class="flex-1 border-t border-[#E4E7EC]"></span>
             </button>
 
-            <div x-show="!taskGroupsClosed.includes(g.key)"
-                 class="bg-white rounded-[10px] border border-[#E4E7EC]" style="overflow:hidden;box-shadow:0 1px 4px rgba(7,29,43,0.04)">
-              <template x-for="(t, ti) in g.items" :key="t.inq.id+'-'+t.step.id">
-                <!-- One task = one row. Lateness is said once in the due chip; the left bar only
-                     echoes it as colour, and the row itself stays a single scannable line. -->
-                <div class="task-row flex items-center gap-3 px-4 py-2.5 cursor-pointer"
-                     :style="ti ? 'border-top:1px solid '+(darkMode?'#232A33':'#F2F4F7') : ''"
-                     @click="goToInquiry(t.inq, t.step.id)">
-
-                  <span class="shrink-0" style="width:3px;height:30px;border-radius:2px"
-                        :style="'background:'+({overdue:'#B42318',today:'#B54708',upcoming:'#1268F3',none:'#D1D9E6'}[stepDueState(t.step)])"></span>
-
-                  <div class="min-w-0 flex-1">
-                    <div class="flex items-center gap-2 min-w-0">
-                      <span class="text-[11px] font-extrabold text-[#1268F3] shrink-0" :title="t.inq.id" x-text="shortInqId(t.inq.id)"></span>
-                      <span class="text-[12px] font-bold text-[#172B3A] truncate" x-text="t.inq.client"></span>
-                      <span x-show="t.inq.company && t.inq.company!==t.inq.client"
-                            class="text-[11px] text-[#667085] truncate" x-text="'· '+t.inq.company"></span>
-                    </div>
-                    <div class="text-[11px] text-[#667085] truncate mt-0.5" x-text="stripHtml(t.step.instruction)"></div>
-                  </div>
-
-                  <div class="task-row-meta flex items-center gap-2 shrink-0">
-                    <span class="inline-flex items-center gap-1 text-[10px] font-bold px-2 py-0.5 rounded-[5px] whitespace-nowrap"
-                          :class="{ 'bg-[#FEF3F2] text-[#B42318]': stepDueState(t.step)==='overdue',
-                                    'bg-[#FFFAEB] text-[#B54708]': stepDueState(t.step)==='today',
-                                    'bg-[#F2F4F7] text-[#667085]': stepDueState(t.step)==='upcoming' || stepDueState(t.step)==='none' }">
-                      <svg class="w-3 h-3 shrink-0"><use href="#icon-calendar"/></svg>
-                      <span x-text="stepDueLabel(t.step)"></span>
-                      <span x-show="stepDueTime(t.step)" class="font-semibold" x-text="stepDueTime(t.step)"></span>
-                    </span>
-                    <span class="inline-flex items-center rounded-[5px] font-bold whitespace-nowrap px-2 py-0.5 text-[10px]"
-                          :class="stepStatusClass(t.step.status)" x-text="t.step.status"></span>
-                    <span class="task-row-who text-[11px] text-[#667085] whitespace-nowrap"
-                          x-text="(taskViewFilter==='to_me' ? 'from ' : 'with ') + (taskViewFilter==='to_me' ? t.step.assigned_by : t.step.assigned_to)"></span>
-                    <svg class="w-3.5 h-3.5 text-[#D1D9E6] shrink-0"><use href="#icon-chevron-right"/></svg>
-                  </div>
-
-                </div>
-              </template>
+            <div x-show="!taskGroupsClosed.includes(g.key)" class="my-task-grid-wrap">
+              <table class="my-task-grid" :aria-label="g.label + ' tasks'">
+                <thead>
+                  <tr>
+                    <th scope="col">ID</th>
+                    <th scope="col">Client</th>
+                    <th scope="col">Company</th>
+                    <th scope="col">Task Instruction</th>
+                    <th scope="col">Due</th>
+                    <th scope="col">Status</th>
+                    <th scope="col" x-text="taskViewFilter==='to_me' ? 'Assigned By' : 'Assigned To'"></th>
+                  </tr>
+                </thead>
+                <tbody>
+                  <template x-for="t in g.items" :key="t.inq.id+'-'+t.step.id">
+                    <tr @click="goToInquiry(t.inq, t.step.id)">
+                      <td><button type="button" class="my-task-id" @click.stop="goToInquiry(t.inq, t.step.id)"
+                                  :title="t.inq.id" :aria-label="'Open task: ' + stripHtml(t.step.instruction || '')"
+                                  x-text="t.inq.internal_task_code || shortInqId(t.inq.id)"></button></td>
+                      <td x-text="t.inq.client || '—'"></td>
+                      <td x-text="t.inq.company || '—'"></td>
+                      <td :title="stripHtml(t.step.instruction || '')" x-text="stripHtml(t.step.instruction || '') || '—'"></td>
+                      <td class="my-task-due" :data-state="stepDueState(t.step)">
+                        <span x-text="[stepDueLabel(t.step), stepDueTime(t.step)].filter(Boolean).join(' ')"></span>
+                      </td>
+                      <td x-text="t.step.status"></td>
+                      <td x-text="(taskViewFilter==='to_me' ? t.step.assigned_by : t.step.assigned_to) || '—'"></td>
+                    </tr>
+                  </template>
+                </tbody>
+              </table>
             </div>
           </div>
          </template>

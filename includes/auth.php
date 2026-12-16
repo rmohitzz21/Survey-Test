@@ -15,6 +15,8 @@ function sp_is_https(): bool {
     return (int)($_SERVER['SERVER_PORT'] ?? 0) === 443;
 }
 
+const SP_LOGIN_SECONDS = 10 * 60 * 60;
+
 function sp_session_start(): void {
     if (session_status() !== PHP_SESSION_NONE) return;
 
@@ -30,18 +32,25 @@ function sp_session_start(): void {
         if (!file_exists($dir . '/.htaccess'))
             @file_put_contents($dir . '/.htaccess', "Require all denied\n<IfModule !mod_authz_core.c>\nDeny from all\n</IfModule>\n");
         session_save_path($dir);
-        ini_set('session.gc_maxlifetime', '28800'); // 8h — one working day, not 24 min
     }
 
+    // File collection is activity-based. The login deadline below is absolute.
+    ini_set('session.gc_maxlifetime', (string)SP_LOGIN_SECONDS);
     session_name('sp_work_session');
     session_set_cookie_params([
-        'lifetime' => 0,               // cookie dies with the browser; the server side is the real clock
+        'lifetime' => SP_LOGIN_SECONDS,
         'path'     => '/',
         'secure'   => sp_is_https(),
         'httponly' => true,
         'samesite' => 'Lax',
     ]);
     session_start();
+    // Never renew on activity, including background polling. Sessions created
+    // before this policy have no trusted login time and must authenticate again.
+    if (isset($_SESSION['user']) && time() >= ($_SESSION['login_at'] ?? 0) + SP_LOGIN_SECONDS) {
+        $_SESSION = [];
+        session_regenerate_id(true);
+    }
 }
 
 function require_auth(string $redirect = '../login.php'): void {

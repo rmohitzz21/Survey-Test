@@ -21,14 +21,15 @@ if (!function_exists('sp_portal_pages')) {
     function sp_portal_pages(): array {
         $inqMods = ['shell', 'inquiry', 'reminders'];
         return [
+            // Home welcome stats (index.php). Launch/Internal boards use ?board= on the same entry.
             'dashboard' => [
                 'href'  => 'index.php',
-                'view'  => 'inquiries.php',
+                'view'  => 'home.php',
                 'title' => 'Dashboard',
                 'group' => 'work',
                 'staff_only' => false,
                 'modals' => $inqMods,
-                'boot' => ['inquiries' => true, 'followups_all' => true, 'client_names' => true],
+                'boot' => ['inquiries' => true, 'followups_all' => true, 'client_names' => true, 'journey_stats' => true],
             ],
             'inquiries' => [
                 'href'  => 'inquiries.php',
@@ -47,6 +48,15 @@ if (!function_exists('sp_portal_pages')) {
                 'staff_only' => false,
                 'modals' => $inqMods,
                 'boot' => ['inquiries' => true, 'followups_all' => false, 'client_names' => false],
+            ],
+            'attendance' => [
+                'href' => 'attendance.php',
+                'view' => 'attendance.php',
+                'title' => 'Attendance',
+                'group' => 'work',
+                'staff_only' => true,
+                'modals' => ['shell'],
+                'boot' => ['inquiries' => false, 'followups_all' => false, 'client_names' => false],
             ],
             'calendar' => [
                 'href'  => 'calendar.php',
@@ -84,13 +94,13 @@ if (!function_exists('sp_portal_pages')) {
                 'modals' => ['shell'],
                 'boot' => ['inquiries' => false, 'followups_all' => false, 'client_names' => false],
             ],
-            // Static UI preview from Inquiry Register (Sales Team / New Inquiry). No DB yet.
+            // Sales Team company register (Phase 3 API live; UI still preview until Phase 5).
             'sales_team' => [
                 'href'  => 'sales-team.php',
                 'view'  => 'sales-team.php',
                 'title' => 'Company Register',
                 'group' => 'work',
-                'staff_only' => false,
+                'staff_only' => true,
                 'modals' => ['shell'],
                 'boot' => ['inquiries' => false, 'followups_all' => false, 'client_names' => false],
             ],
@@ -99,7 +109,7 @@ if (!function_exists('sp_portal_pages')) {
                 'view'  => 'new-inquiry.php',
                 'title' => 'Inquiry Register',
                 'group' => 'work',
-                'staff_only' => false,
+                'staff_only' => true,
                 'modals' => ['shell'],
                 'boot' => ['inquiries' => false, 'followups_all' => false, 'client_names' => false],
             ],
@@ -167,7 +177,7 @@ if (!function_exists('sp_portal_pages')) {
                 'modals' => ['shell'],
                 'boot' => ['inquiries' => false, 'followups_all' => false, 'client_names' => false],
             ],
-            // Placeholder — the page exists and is reachable, the feature is not built yet.
+            // Personal file storage and administrative file access.
             'data' => [
                 'href'  => 'data.php',
                 'view'  => 'data.php',

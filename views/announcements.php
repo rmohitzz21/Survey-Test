@@ -5,6 +5,20 @@
       <div x-show="isAdmin" class="bg-white rounded-[12px] border border-[#E4E7EC] p-4" style="box-shadow:0 1px 4px rgba(7,29,43,0.04)">
         <textarea x-model="announcementText" rows="3" placeholder="Share an update with the whole team…"
                   class="w-full text-[13px] border border-[#E4E7EC] rounded-[8px] px-3 py-2 focus:outline-none focus:border-[#1268F3] bg-white resize-none"></textarea>
+        <div class="mt-2 text-[12px]">
+          <label class="inline-flex items-center gap-1 cursor-pointer text-[#1268F3] font-bold">
+            <input type="file" multiple class="sr-only" accept=".pdf,.doc,.docx,.xls,.xlsx,.ppt,.pptx,.csv,.txt,.png,.jpg,.jpeg,.webp"
+                   @change="pickAnnFiles($event.target, false, 0)">
+            + Attach files
+          </label>
+          <span class="text-[#667085]">PDF, Office, CSV, TXT or images &middot; 5 files, 10 MB each</span>
+          <template x-for="(file,index) in annFiles" :key="index">
+            <div class="flex items-center gap-2 mt-1">
+              <span class="truncate" x-text="file.name"></span>
+              <button type="button" class="text-[#B42318]" @click="annFiles.splice(index,1)">Remove</button>
+            </div>
+          </template>
+        </div>
         <div class="flex justify-end mt-2">
           <button @click="postAnnouncement()" :disabled="!announcementText.trim() || _postingAnnouncement"
                   class="text-[11px] font-bold px-3 py-1.5 rounded-[8px] bg-[#1268F3] text-white hover:bg-[#0f55d6] transition-colors flex items-center gap-1.5 disabled:opacity-50 disabled:cursor-not-allowed">
@@ -46,10 +60,35 @@
             <template x-if="annEditId!==a.id">
               <div class="text-[13px] text-[#344054] leading-[1.55]" style="white-space:pre-line" x-text="a.body"></div>
             </template>
+            <template x-for="file in (a.attachments || [])" :key="file.id">
+              <div class="flex items-center gap-2 mt-2 text-[12px]">
+                <a class="truncate text-[#1268F3] underline" :href="'api/announcements.php?action=download&amp;id='+file.id"
+                   :class="annEditId===a.id && annRemoved.includes(file.id) ? 'line-through' : ''"
+                   :title="file.filename" x-text="file.filename"></a>
+                <span class="shrink-0 text-[#667085]" x-text="Math.ceil(file.bytes/1024)+' KB'"></span>
+                <button type="button" x-show="annEditId===a.id" class="text-[#B42318]"
+                        @click="annRemoved = annRemoved.includes(file.id) ? annRemoved.filter(id=>id!==file.id) : [...annRemoved,file.id]"
+                        x-text="annRemoved.includes(file.id) ? 'Undo' : 'Remove'"></button>
+              </div>
+            </template>
             <template x-if="annEditId===a.id">
               <div>
                 <textarea x-model="annEditText" rows="3"
                           class="w-full text-[13px] border border-[#E4E7EC] rounded-[8px] px-3 py-2 focus:outline-none focus:border-[#1268F3] bg-white resize-none"></textarea>
+        <div class="mt-2 text-[12px]">
+          <label class="inline-flex items-center gap-1 cursor-pointer text-[#1268F3] font-bold">
+            <input type="file" multiple class="sr-only" accept=".pdf,.doc,.docx,.xls,.xlsx,.ppt,.pptx,.csv,.txt,.png,.jpg,.jpeg,.webp"
+                   @change="pickAnnFiles($event.target, true, a.attachments.length-annRemoved.length)">
+            + Attach files
+          </label>
+          <span class="text-[#667085]">PDF, Office, CSV, TXT or images &middot; 5 files, 10 MB each</span>
+          <template x-for="(file,index) in annEditFiles" :key="index">
+            <div class="flex items-center gap-2 mt-1">
+              <span class="truncate" x-text="file.name"></span>
+              <button type="button" class="text-[#B42318]" @click="annEditFiles.splice(index,1)">Remove</button>
+            </div>
+          </template>
+        </div>
                 <div class="flex justify-end gap-2 mt-2">
                   <button type="button" @click="annEditId=null;annEditText=''"
                           class="text-[11px] font-bold px-3 py-1.5 rounded-[8px] bg-[#F2F4F7] text-[#344054] hover:bg-[#E4E7EC]">Cancel</button>

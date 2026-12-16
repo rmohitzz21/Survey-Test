@@ -8,6 +8,7 @@ sp_session_start();
 require_auth_json();
 
 $user = current_user();
+(new \App\Services\AttendanceService($pdo))->record('ping');
 
 // ponytail: drop the session file lock before any DB work. PHP holds an exclusive lock on the
 // session file for the whole request, so this poll (15 queries + a presence UPDATE, every few
@@ -29,9 +30,9 @@ $pendingApprovals = is_admin()
     ? (int)$pdo->query("SELECT COUNT(*) FROM accounts WHERE status='pending'")->fetchColumn()
     : 0;
 
-$q = $pdo->prepare("SELECT COUNT(*) FROM notifications n JOIN accounts a ON a.id=n.account_id WHERE a.name=? AND n.is_read=0");
-$q->execute([$user['name']]);
-$unreadNotifications = (int)$q->fetchColumn();
+$q = $pdo->prepare("SELECT COUNT(*), COALESCE(MAX(id),0) FROM notifications WHERE account_id=? AND is_read=0");
+$q->execute([$user['id']]);
+[$unreadNotifications, $latestUnreadId] = array_map('intval', $q->fetch(PDO::FETCH_NUM));
 
 $unreadMessages = 0;
 $latestMessageId = 0;
@@ -106,7 +107,7 @@ json_response(['ok'=>true,'onlineIds'=>$onlineIds,'lastSeen'=>$lastSeen,
     'latestInquiry'=>$latestInquiry,'latestStep'=>$latestStep,'latestStepUpd'=>$latestStepUpd,
     'latestAtt'=>$latestAtt,'latestInqAtt'=>$latestInqAtt,
     'latestHistory'=>$latestHistory,'latestFollowUp'=>$latestFollowUp,'latestFuCompleted'=>$latestFuCompleted,
-    'pendingApprovals'=>$pendingApprovals,'unreadNotifications'=>$unreadNotifications,
+    'pendingApprovals'=>$pendingApprovals,'unreadNotifications'=>$unreadNotifications,'latestUnreadId'=>$latestUnreadId,
     'unreadMessages'=>$unreadMessages,'latestMessageId'=>$latestMessageId,
     'unreadAnnouncements'=>$unreadAnnouncements,
     'pendingLeaves'=>$pendingLeaves,

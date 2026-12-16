@@ -58,6 +58,7 @@ foreach ($spAllowedPages as $page) {
 $spNeedInquiries = !empty($spBoot['inquiries']);
 $spNeedFollowupsAll = !empty($spBoot['followups_all']);
 $spNeedClientNames = !empty($spBoot['client_names']);
+$spNeedJourneyStats = !empty($spBoot['journey_stats']);
 
 $accounts = load_accounts($pdo);
 $viewGrantSubjects = is_admin() ? [] : view_grant_subjects($pdo, (string)($user['name'] ?? ''));
@@ -119,6 +120,30 @@ try {
     $_wStmt->execute([$user['id']]);
     $myWarnings = (int)$_wStmt->fetchColumn();
 } catch (Exception $e) { $myWarnings = 0; }
+
+// Dashboard home — counts for all four journey surfaces
+$journeyStats = [
+    'companies' => 0,
+    'sales_inquiries' => 0,
+    'client_projects' => 0,
+    'internal_tasks' => 0,
+];
+if ($spNeedJourneyStats) {
+    try {
+        $journeyStats['companies'] = (int)$pdo->query('SELECT COUNT(*) FROM companies')->fetchColumn();
+    } catch (Exception $e) { /* table may be absent pre-cutover */ }
+    try {
+        $journeyStats['sales_inquiries'] = (int)$pdo->query('SELECT COUNT(*) FROM sales_inquiries')->fetchColumn();
+    } catch (Exception $e) { /* table may be absent pre-cutover */ }
+    try {
+        $journeyStats['client_projects'] = (int)$pdo->query(
+            "SELECT COUNT(*) FROM inquiries WHERE COALESCE(NULLIF(inquiry_type, ''), 'Client Project') = 'Client Project'"
+        )->fetchColumn();
+        $journeyStats['internal_tasks'] = (int)$pdo->query(
+            "SELECT COUNT(*) FROM inquiries WHERE inquiry_type = 'Internal Usage'"
+        )->fetchColumn();
+    } catch (Exception $e) { /* keep zeros */ }
+}
 
 $allStages = ['Inquiry','Communication / Proposal','Decision','Project Execution','Closure'];
 $allOutcomes = ['Inquiry Received','Inquiry Created','Initial Communication','Proposal Submitted','Follow-up Sent','Awaiting Client Response','Project Won','Project Lost','Questionnaire','Link Testing','Field Work','Project Delivered','Invoice Sent','Payment Received','Inquiry Closed'];

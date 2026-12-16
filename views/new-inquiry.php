@@ -1,6 +1,21 @@
 <?php
 /** New Inquiry — Inquiry Register UI (forms matched to inquiry-register.html). */
-?>
+$registerEditor = static function (string $ref, string $label, string $placeholder): void { ?>
+  <div class="ir-add-field register-rich-field">
+    <span id="<?= $ref ?>-label"><?= $label ?> *</span>
+    <div class="register-rich-box">
+      <div class="register-rich-tools" role="group" aria-label="<?= $label ?> formatting" @mousedown.prevent>
+        <?php foreach (['bold'=>'<b>B</b>', 'italic'=>'<i>I</i>', 'underline'=>'<u>U</u>',
+            'insertUnorderedList'=>'&bull; List', 'insertOrderedList'=>'1. List', 'createLink'=>'Link', 'clear'=>'Clear'] as $cmd=>$caption): ?>
+          <button type="button" title="<?= ['insertUnorderedList'=>'Bulleted list','insertOrderedList'=>'Numbered list','createLink'=>'Insert link'][$cmd] ?? ucfirst($cmd) ?>"
+                  @click="formatRegisterText($refs.<?= $ref ?>, '<?= $cmd ?>')"><?= $caption ?></button>
+        <?php endforeach; ?>
+      </div>
+      <div class="rich-editor" x-ref="<?= $ref ?>" role="textbox" aria-label="<?= $label ?>" aria-required="true"
+           contenteditable="true" aria-multiline="true" data-placeholder="<?= $placeholder ?>" @drop.prevent></div>
+    </div>
+  </div>
+<?php }; ?>
     <!-- ── NEW INQUIRY = Inquiry Register ─────────────────────────────────── -->
     <div x-show="view==='new_inquiry'" x-cloak class="register-view min-w-0"
          x-data="newInquiryUi()"
@@ -20,10 +35,10 @@
             <option :value="r.id" x-text="r.name"></option>
           </template>
         </select>
-        <select x-model="filters.owner" class="ir-filter ir-filter-team">
-          <option value="">All team members</option>
-          <template x-for="p in assignPeople" :key="p.id">
-            <option :value="p.name" x-text="p.label"></option>
+        <select x-model="filters.creator" aria-label="Created by" class="ir-filter ir-filter-team">
+          <option value="">All creators</option>
+          <template x-for="name in creators" :key="name">
+            <option :value="name" x-text="name"></option>
           </template>
         </select>
         <button type="button" @click="resetFilters()" class="ir-reset">Reset</button>
@@ -33,45 +48,41 @@
         <table class="ir-table">
           <thead>
             <tr>
-              <th scope="col" style="width:9%">Received On</th>
-              <th scope="col" style="width:16%">Company</th>
+              <th scope="col">Received On</th>
+              <th scope="col">Company</th>
               <th scope="col">Email Subject</th>
-              <th scope="col" style="width:82px">Requirement</th>
-              <th scope="col" style="width:135px">Last Update</th>
-              <th scope="col" style="width:10%">Inquiry Result</th>
-              <th scope="col" style="width:6%">Admin Remark</th>
-              <th scope="col" style="width:11%">Assign To</th>
-              <th scope="col" style="width:11%">Created By</th>
+              <th scope="col">Requirement</th>
+              <th scope="col">Last Update</th>
+              <th scope="col">Inquiry Result</th>
+              <th scope="col">Created By</th>
             </tr>
           </thead>
           <tbody>
             <template x-for="row in filteredRows" :key="row.id">
               <tr>
                 <td data-label="Received On" x-text="fmtDate(row.received)"></td>
-                <td data-label="Company"><button type="button" class="ir-company" @click="openCompanyDetails(row)" x-text="row.company"></button></td>
-                <td data-label="Email Subject"><span class="ir-subject" x-text="row.subject"></span></td>
+                <td data-label="Company"><button type="button" class="ir-company" @click="openCompanyDetails(row)" :title="row.company" x-text="row.company"></button></td>
+                <td data-label="Email Subject">
+                  <span class="ir-subject" :title="row.subject" x-text="shortSubject(row.subject)"></span>
+                </td>
                 <td data-label="Requirement">
                   <button type="button" x-show="hasRequirement(row)" @click="openRequirementView(row)" class="ir-view">View</button>
                   <span x-show="!hasRequirement(row)" class="ir-empty-cell"></span>
                 </td>
                 <td data-label="Last Update">
                   <span class="ir-last-update">
-                    <span class="ir-muted" x-text="fmtDate(row.last_update)"></span>
+                    <span :class="isOverdue(row) ? 'ir-overdue' : 'ir-muted'" :title="isOverdue(row) ? 'Overdue since ' + fmtDate(row.due_date) : ''" x-text="fmtShortDate(row.last_update)"></span>
                     <button type="button" @click="openLastUpdate(row)" class="ir-link">View</button>
                   </span>
                 </td>
                 <td data-label="Inquiry Result">
                   <span class="ir-result" :class="resultTone(row.result)" x-text="resultDisplay(row.result)"></span>
                 </td>
-                <td data-label="Admin Remark"><button type="button" class="ir-remark-button" @click="openRemark(row)" aria-label="View admin remarks" title="View admin remarks">
-                  <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" aria-hidden="true"><path d="M4 4h16v12H9l-5 4z"/><path d="M8 8h8M8 12h5"/></svg>
-                </button></td>
-                <td data-label="Assign To" x-text="row.initial_assignees.length ? row.initial_assignees.join(', ') : 'Unassigned'"></td>
                 <td data-label="Created By" x-text="row.created_by || 'Unknown'"></td>
               </tr>
             </template>
             <tr x-show="filteredRows.length===0">
-              <td colspan="9" class="ir-empty">No inquiries match these filters.</td>
+              <td colspan="7" class="ir-empty" x-text="loading ? 'Loading inquiries…' : (loadError || (rows.length ? 'No inquiries match these filters.' : 'No inquiries yet. Use Add Inquiry to create one.'))"></td>
             </tr>
           </tbody>
         </table>
@@ -89,12 +100,24 @@
         .ir-reset{flex:0 0 auto;min-height:40px;padding:8px 14px;font:600 14px/1.5 "Segoe UI",Arial,sans-serif;color:var(--register-text, #192c40);background:var(--register-surface, #fff);border:1px solid var(--register-line, #d9e0e8);border-radius:6px;cursor:pointer;white-space:nowrap}
         .ir-reset:hover{background:var(--register-raised, #f3f6fa)}
         .ir-table-wrap{border:1px solid var(--register-line, #bcc7c0);border-top:2px solid var(--register-green, #217346);border-radius:0;background:var(--register-surface, #fff)}
-        .ir-table{width:100%;min-width:0;border-collapse:collapse;table-layout:fixed;font-size:13px;font-family:"Segoe UI",Arial,sans-serif}
-        .ir-table th{background:var(--register-raised, #edf0ed);color:var(--register-text, #253b2d);border-bottom:1px solid var(--register-line, #b8c3bb);border-right:1px solid var(--register-line, #c8d0ca);font-size:12px;font-weight:600;padding:4px 10px;line-height:20px;height:32px;white-space:nowrap;text-align:left}
-        .ir-table td{background:var(--register-surface, #fff);color:var(--register-text, #26352d);border-right:1px solid var(--register-line, #d5dcd7);border-bottom:1px solid var(--register-line, #d5dcd7);padding:4px 10px;line-height:20px;height:32px;vertical-align:middle;text-align:left;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
-        .ir-table th,.ir-table td{white-space:normal;overflow-wrap:anywhere;padding:5px 6px}
-        .ir-remark-button{display:inline-flex;align-items:center;justify-content:center;width:28px;height:28px;color:var(--register-link, #2457c5);cursor:pointer}
+        .ir-table{width:100%;min-width:0;border-collapse:collapse;table-layout:auto;font-size:12px;font-family:"Segoe UI",Arial,sans-serif}
+        .ir-table th{background:var(--register-raised, #edf0ed);color:var(--register-text, #253b2d);border-bottom:1px solid var(--register-line, #b8c3bb);border-right:1px solid var(--register-line, #c8d0ca);font-size:11px;font-weight:600;padding:5px 8px;line-height:16px;height:30px;white-space:normal;overflow-wrap:anywhere;text-align:left}
+        .ir-table td{background:var(--register-surface, #fff);color:var(--register-text, #26352d);border-right:1px solid var(--register-line, #d5dcd7);border-bottom:1px solid var(--register-line, #d5dcd7);padding:5px 8px;line-height:20px;height:34px;vertical-align:middle;text-align:left;white-space:normal;overflow-wrap:anywhere}
+        @media(min-width:701px){
+          .ir-table{table-layout:fixed}
+          .ir-table :is(th,td){white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+          .ir-table th:nth-child(1){width:104px}
+          .ir-table th:nth-child(4){width:90px}
+          .ir-table th:nth-child(5){width:94px}
+          .ir-table th:nth-child(2){width:13%}
+          .ir-table th:nth-child(6),.ir-table th:nth-child(7){width:13%}
+          .ir-table :is(.ir-company,.ir-subject){white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+        }
+        .ir-table td[data-label="Inquiry Result"],
+        .ir-table td[data-label="Created By"]{text-align:left}
+        .ir-remark-button{display:inline-flex;align-items:center;justify-content:center;width:28px;height:28px;margin:0;color:var(--register-link, #2457c5);cursor:pointer}
         .ir-remark-button:hover{background:var(--register-raised, #edf3f8);border-radius:4px}
+        .ir-launch-row{display:flex;align-items:center;gap:8px;margin-top:2px;font-size:12px}
         @media(max-width:700px){
           .ir-table,.ir-table tbody,.ir-table tr{display:block;width:100%}
           .ir-table thead{position:absolute;width:1px;height:1px;overflow:hidden;clip-path:inset(50%)}
@@ -104,15 +127,20 @@
           .ir-table td[data-label]>*{justify-self:start;grid-column:2}
         }
         .ir-table tr:hover td{background:var(--register-raised, #f7faf8)}
-        .ir-company{border:0;background:transparent;padding:0;font-size:12px;font-weight:400;line-height:18px;color:var(--register-green, #1a5433);cursor:pointer;text-align:left;font-family:inherit;max-width:100%;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+        .ir-company{border:0;background:transparent;padding:0;font-size:12px;font-weight:400;line-height:18px;color:var(--register-green, #1a5433);cursor:pointer;text-align:left;font-family:inherit;max-width:100%;white-space:normal;overflow-wrap:anywhere}
         .ir-company:hover{color:var(--register-green, #174a31)}
-        .ir-subject{display:block;font-size:12px;font-weight:400;line-height:18px;color:var(--register-green, #225d3c);max-width:100%;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+        .ir-subject{display:block;font-size:12px;font-weight:400;line-height:18px;color:var(--register-green, #225d3c);max-width:100%;white-space:normal;overflow-wrap:anywhere}
         .ir-view{border:0;background:transparent;padding:0;font-size:13px;font-weight:400;line-height:20px;color:var(--register-link, #245f99);cursor:pointer;font-family:inherit;text-decoration:none}
         .ir-view:hover{color:var(--register-link, #174666);background:var(--register-raised, #edf3f8);border-radius:3px}
         .ir-empty-cell{display:inline-block;min-height:20px;color:var(--register-muted, #98a2b3)}
         .ir-link{border:0;background:transparent;padding:0;font-size:13px;font-weight:600;line-height:20px;color:var(--register-link, #2457c5);cursor:pointer;font-family:inherit;text-decoration:underline}
-        .ir-last-update{display:inline-flex;align-items:center;gap:5px;white-space:nowrap}
-        .ir-result{font-size:12px;font-weight:600;line-height:20px}
+        .ir-last-update .ir-overdue,.act-row.is-latest.is-overdue time{color:var(--register-red,#b42318);font-weight:700}
+        .act-row.is-latest .act-workflow{background:#175cd3;color:white;padding:3px 8px}
+        .act-row.is-latest.is-overdue .act-latest{background:#b42318;color:white;border-color:transparent}
+        .ir-last-update{display:inline-flex;align-items:center;flex-wrap:nowrap;white-space:nowrap;gap:0 6px;max-width:100%}
+        .ir-result{display:inline-block;font-size:12px;font-weight:600;line-height:20px;text-align:left}
+        .ir-table td[data-label="Launch Project"] .ir-muted,
+        .ir-table td[data-label="Launch Project"] .ir-link{display:inline-block;max-width:100%;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;vertical-align:middle}
 
         .ir-muted{color:var(--register-muted, #6a7685);font-size:13px}
         .ir-assign-cell{position:relative;max-width:150px}
@@ -154,8 +182,24 @@
         .ir-add-grid{display:grid;grid-template-columns:1fr 1fr;gap:12px 16px}
         .ir-add-field{display:flex;flex-direction:column;gap:5px;font:600 12px/1.2 "Segoe UI",Arial,sans-serif;color:var(--register-text, #192c40);min-width:0}
         .ir-add-field > input,.ir-add-field > textarea{min-height:38px;padding:8px 10px;border:1px solid var(--register-line, #d6dde6);border-radius:5px;font:400 14px/1.4 "Segoe UI",Arial,sans-serif;background:var(--register-surface, #fff);box-sizing:border-box;width:100%}
+        .register-rich-field>span{border-bottom:1px solid var(--register-line,#e4e7ec);padding-bottom:8px;margin-bottom:6px}
+        .register-rich-box{border:1px solid var(--register-line,#e4e7ec);border-radius:8px;background:var(--register-surface,#fff);overflow:hidden}
+        .register-rich-box:focus-within{border-color:var(--register-link,#1268f3)}
+        .register-rich-tools{display:flex;align-items:center;flex-wrap:wrap;gap:2px;padding:6px 8px;border-bottom:1px solid var(--register-line,#e4e7ec);background:var(--register-raised,#f8fafc)}
+        .register-rich-tools button{min-width:28px;height:28px;padding:0 7px;color:var(--register-text,#344054);font:400 12px/1.3 Inter,sans-serif;cursor:pointer}
+        .register-rich-tools button:is(:nth-child(4),:nth-child(6)){border-left:1px solid var(--register-line,#e4e7ec);padding-left:12px;margin-left:3px}
+        .register-rich-tools button:last-child{color:#b42318}
+        body.dark-mode .register-rich-tools button:last-child{color:#ff8585}
+        .register-rich-tools button:hover{background:var(--register-selected,#eef4ff)}
+        .register-rich-box .rich-editor{outline:none;min-height:110px;max-height:min(35vh,240px);padding:12px;font:400 13px/1.6 Inter,sans-serif;color:var(--register-text,#172b3a)}
+        .register-rich-box .rich-editor:empty:before{color:var(--register-muted,#78869b)}
+        :is(#register-inquiry-form,.req-view-body) ul{list-style:disc;padding-left:24px}
+        :is(#register-inquiry-form,.req-view-body) ol{list-style:decimal;padding-left:24px}
+        :is(#register-inquiry-form,.req-view-body) a{text-decoration:underline}
+        #register-inquiry-form [class*="flex-wrap"] button{color:inherit}
         .ir-add-field textarea{min-height:90px;resize:vertical;font-size:13px;line-height:1.5}
         .ir-empty{padding:28px 12px!important;text-align:center!important;color:var(--register-muted, #6a7685);white-space:normal!important}
+        .ir-tone-hold{color:var(--register-amber,#996100)}
         .ir-tone-green{color:var(--register-green, #17663b)}.ir-tone-red{color:var(--register-red, #a3373b)}.ir-tone-muted{color:var(--register-muted, #6a7685)}
 
         /* Shared dialog shell (zip tokens) */
@@ -206,7 +250,8 @@
         .req-save{min-height:33px;padding:6px 16px;font:600 12px/1 "Segoe UI",Arial,sans-serif;background:var(--register-primary, #18334b);border:1px solid var(--register-line, #18334b);border-radius:5px;color:#fff;cursor:pointer}
         .req-save:hover{background:var(--register-primary-hover, #294b67)}
         .req-err{margin:6px 0 0;font:600 12px/1.3 "Segoe UI",Arial,sans-serif;color:var(--register-red, #b42318)}
-        .req-view-body{min-height:120px;max-height:42dvh;overflow:auto;padding:13px 15px;border:1px solid var(--register-line, #d5dee7);border-radius:7px;background:var(--register-surface, #fff);font:13px/1.6 "Segoe UI",Arial,sans-serif;color:var(--register-text, #334658);white-space:pre-wrap;overflow-wrap:anywhere}
+        .req-view-body{min-height:0;max-height:42dvh;overflow:auto;padding:13px 15px;border:1px solid var(--register-line, #d5dee7);border-radius:7px;background:var(--register-surface, #fff);font:13px/1.6 "Segoe UI",Arial,sans-serif;color:var(--register-text, #334658);white-space:normal;overflow-wrap:anywhere}
+        .req-view-body [x-ref="previewBody"]{white-space:pre-wrap}
         .req-view-body:empty:before{content:'Not added';color:var(--register-muted, #98a2b3)}
         .req-view-foot{display:flex;justify-content:flex-end;padding:10px 20px;border-top:1px solid var(--register-line, #e6eaef);flex-shrink:0;background:var(--register-surface, #fff)}
 
@@ -222,32 +267,23 @@
         .act-compose textarea{display:block;width:100%;min-height:88px;resize:vertical;padding:10px 12px;border:1px solid var(--register-line, #d6dde6);border-radius:6px;font:14px/1.5 "Segoe UI",Arial,sans-serif;background:var(--register-surface, #fff);color:var(--register-text, #192c40);box-sizing:border-box}
         .act-compose textarea::placeholder{color:var(--register-muted, #98a2b3)}
         .act-compose textarea:focus,.act-select:focus,.act-field input:focus,.act-field select:focus{outline:2px solid var(--register-focus, #dce8f2);outline-offset:0;border-color:var(--register-focus, #8ba6be)}
-        .act-attach{display:flex;flex-direction:column;gap:6px}
-        .act-attach h4{margin:0;font:600 13px/1.3 "Segoe UI",Arial,sans-serif;color:var(--register-text, #192c40)}
-        .act-attach .req-drop{min-height:58px;border:1px dashed var(--register-line, #b7c5d3);border-radius:6px;background:var(--register-raised, #f8fafc);color:var(--register-muted, #667085);font:400 13px/1.4 "Segoe UI",Arial,sans-serif}
-        .act-attach .req-drop b{color:var(--register-text, #192c40);font-weight:700}
-        .act-attach .req-drop:hover{background:var(--register-selected, #eef4fa);border-color:var(--register-focus, #7a9bbb)}
-        .act-attach .req-hint{margin:0;font:400 11px/1.4 "Segoe UI",Arial,sans-serif;color:var(--register-muted, #98a2b3)}
-        .act-attach .req-files{margin:0;font:400 12px/1.4 "Segoe UI",Arial,sans-serif;color:var(--register-muted, #98a2b3)}
-        .act-attach .req-file-row{padding:4px 0}
         .act-save-row{display:flex;justify-content:flex-end;margin-top:2px}
         .act-save{min-height:34px;padding:7px 18px;font:600 13px/1 "Segoe UI",Arial,sans-serif;background:var(--register-primary, #18334b);border:1px solid var(--register-line, #18334b);border-radius:5px;color:#fff;cursor:pointer}
         .act-save:hover{background:var(--register-primary-hover, #294b67)}
-        .act-history{display:flex;flex-direction:column;gap:0}
-        .act-row{display:grid;grid-template-columns:132px minmax(0,1fr);gap:12px;padding:10px 8px;border-bottom:1px solid var(--register-line, #edf0f3);align-items:start}
-        .act-row:last-child{border-bottom:0}
-        .act-row.is-latest{background:var(--register-amber-bg, #fff8d6);border-bottom-color:var(--register-line, #f0e4a8);border-radius:4px}
-        .act-date{display:flex;flex-direction:column;gap:5px;padding-top:1px}
-        .act-date time{font:500 12px/1.35 "Segoe UI",Arial,sans-serif;color:var(--register-muted, #667085)}
-        .act-latest{align-self:flex-start;font:600 10px/1.2 "Segoe UI",Arial,sans-serif;padding:2px 7px;background:var(--register-amber-bg, #ffe58b);color:var(--register-amber, #7a5b0a);border:1px solid var(--register-line, #efd56a);border-radius:4px;letter-spacing:.01em}
-        .act-content{min-width:0;padding-left:12px;border-left:1px solid var(--register-line, #e4eaf0)}
-        .act-row.is-latest .act-content{border-left-color:var(--register-line, #ead98a)}
-        .act-content p{margin:0;font:400 13px/1.5 "Segoe UI",Arial,sans-serif;color:var(--register-text, #334658);white-space:pre-wrap}
-        .act-author{font-weight:600;color:var(--register-text, #192c40)}
+        .act-history{min-width:0}
+        .act-table{width:100%;table-layout:fixed;border-collapse:collapse;font:400 12px/1.35 "Segoe UI",Arial,sans-serif;color:var(--register-text,#192c40)}
+        .act-table :is(th,td){padding:5px 8px;border:1px solid var(--register-line,#dce3eb);text-align:left;vertical-align:middle;overflow-wrap:anywhere}
+        .act-table th{background:var(--register-raised,#f2f5f8);font-size:11px;font-weight:600}
+        .act-table .is-latest{background:var(--register-selected,#eef4ff)}
+        .act-table time{display:block;font-variant-numeric:tabular-nums}
+        .act-table .act-latest{display:inline-block;font-size:10px;font-weight:600;border-radius:3px;padding:0 3px}
+        .act-table .act-workflow{display:inline-block;font-size:11px;font-weight:600;border-radius:4px;color:var(--register-link,#175cd3)}
+        .act-table .act-notes{white-space:pre-wrap}
+        @media(max-width:540px){.act-table :is(th,td){padding:4px 3px;font-size:11px}}
         .act-files{display:flex;flex-wrap:wrap;gap:6px;margin-top:6px}
         .act-files span{font:500 11px/1.3 "Segoe UI",Arial,sans-serif;padding:2px 7px;background:var(--register-raised, #f2f5f8);border:1px solid var(--register-line, #e2e8ed);border-radius:4px;color:var(--register-text, #405b70)}
         .act-empty{margin:8px 0 0;font:400 12px/1.4 "Segoe UI",Arial,sans-serif;color:var(--register-muted, #98a2b3)}
-        @media(max-width:540px){.act-assign-grid{grid-template-columns:1fr}.act-row{grid-template-columns:1fr}.act-content{border-left:0;padding-left:0}}
+        @media(max-width:540px){.act-assign-grid{grid-template-columns:1fr}}
 
         /* Remark by Admin */
         .rmk-sub{font-size:12px;margin:0 0 10px;color:var(--register-muted, #738394)}
@@ -266,7 +302,6 @@
           .ir-dlg-head,.ir-dlg-body{padding-left:14px;padding-right:14px}
           .req-heading h3{font-size:16px}
           .req-editor{min-height:180px;max-height:40dvh;padding:10px}
-          .act-row{grid-template-columns:1fr}
           .ir-summary{grid-template-columns:1fr}
           .ir-filters{flex-wrap:wrap}
           .ir-filter,.ir-filter-wide,.ir-filter-team{width:auto;flex:1 1 140px}
@@ -316,11 +351,20 @@
               <h3 x-text="reqView.subject"></h3>
               <p x-text="reqView.company"></p>
             </div>
-            <div class="req-view-body" x-html="reqView.html"></div>
+            <div x-data="workflowPreview(3, 'reqViewOpen')">
+              <div class="req-view-body rich-editor">
+                <div id="inquiry-requirement-preview" :style="open ? '' : 'max-height:3lh;overflow:clip'">
+                  <div x-ref="previewBody" style="display:flow-root" x-html="reqView.html"></div>
+                </div>
+              </div>
+              <button type="button" class="ir-link mt-1" x-cloak x-show="hasMore"
+                      aria-controls="inquiry-requirement-preview" :aria-expanded="open"
+                      @click="open = !open" x-text="open ? 'Show less' : 'Read more'"></button>
+            </div>
             <section class="req-attach" x-show="(reqView.files || []).length">
               <h4>Attachments</h4>
               <template x-for="(f, fi) in (reqView.files || [])" :key="fi">
-                <div class="req-file-row"><strong x-text="f"></strong></div>
+                <div class="req-file-row"><a class="ir-link" :href="'api/serve.php?sales_attachment_id=' + f.id" x-text="f.name"></a></div>
               </template>
             </section>
             <p class="req-files" x-show="!(reqView.files || []).length">No files attached.</p>
@@ -353,7 +397,7 @@
                 <button type="button" data-cmd="undo" @click="formatRequirement('undo')">Undo</button>
                 <button type="button" data-cmd="redo" @click="formatRequirement('redo')">Redo</button>
               </div>
-              <div class="req-editor" x-ref="reqEditor" contenteditable="true" role="textbox" aria-multiline="true"
+              <div class="req-editor rich-editor" x-ref="reqEditor" contenteditable="true" role="textbox" aria-multiline="true"
                    aria-label="Client email and requirement" spellcheck="true"
                    data-placeholder="Paste or write the client email / requirement…"
                    @input="reqForm.html = $el.innerHTML"></div>
@@ -390,21 +434,30 @@
       <!-- Inquiry Updates (Last Update View) -->
       <div x-show="actOpen" x-cloak class="ir-dlg-back" @click.self="closeActivity()"
            @keydown.escape.window="actOpen && closeActivity()">
-        <div class="ir-dlg ir-dlg-act" @click.stop>
-          <div class="ir-dlg-head">
-            <h2>Inquiry Updates</h2>
-            <button type="button" class="ir-dlg-close" @click="closeActivity()">Close</button>
+        <div class="ir-dlg ir-dlg-act register-entry-dialog" @click.stop role="dialog" aria-modal="true" aria-labelledby="inquiry-updates-title">
+          <div class="ir-dlg-head register-entry-head">
+            <h2 id="inquiry-updates-title">Inquiry Updates</h2>
+            <button type="button" class="ir-dlg-close register-entry-close" aria-label="Close form" @click="closeActivity()">✕</button>
           </div>
           <div class="ir-dlg-body">
             <div class="act-compose">
+              <label class="act-field"><span>Update Type</span>
               <select class="act-select" x-model="actForm.workflow">
                 <option value="">Select update type</option>
                 <template x-for="opt in updateTypeOptions" :key="opt.id">
                   <option :value="opt.id" x-text="opt.name"></option>
                 </template>
               </select>
+              </label>
 
-              <div class="act-assign-grid" x-show="needsAssignFields" x-cloak>
+              <label class="act-field" x-show="needsOtherText" x-cloak>
+                <span>Please write</span>
+                <input type="text" x-model="actForm.other" maxlength="1000" placeholder="Write the update type">
+              </label>
+
+              <?php $registerEditor('updateEditor', 'Update Notes', 'Write what you did...'); ?>
+
+              <div class="act-assign-grid">
                 <div class="act-field">
                   <span>Inquiry Assign To</span>
                   <div class="ai-assign" x-data="{ open: false, q: '' }" @click.outside="open=false; q=''">
@@ -446,57 +499,45 @@
                 </label>
               </div>
 
-              <label class="act-field" x-show="needsOtherText" x-cloak>
-                <span>Please write</span>
-                <input type="text" x-model="actForm.other" maxlength="1000" placeholder="Write the update type">
-              </label>
-
-              <textarea x-model="actForm.note" maxlength="3000" rows="4" placeholder="Write what you did..."></textarea>
-
-              <div class="act-attach">
-                <h4>Attach Document</h4>
-                <label class="req-drop">
-                  <span>Drop files here or <b>browse</b></span>
-                  <input type="file" multiple
-                         accept=".pdf,.xls,.xlsx,.csv,.doc,.docx,.ppt,.pptx,.png,.jpg,.jpeg,.webp,.txt,.zip,.eml,.msg"
-                         @change="onActFiles($event)">
-                </label>
-                <p class="req-hint">PDF, Excel, Word, images or email files. Up to 10 files, 10 MB each.</p>
-                <template x-for="(f, fi) in actForm.files" :key="fi">
-                  <div class="req-file-row">
-                    <strong x-text="f"></strong>
-                    <button type="button" @click="actForm.files.splice(fi, 1)">Remove</button>
-                  </div>
-                </template>
-                <p class="req-files" x-show="!actForm.files.length">No files attached.</p>
-              </div>
-
-              <p class="req-err" x-show="actErr" x-text="actErr"></p>
-              <div class="act-save-row">
-                <button type="button" class="act-save" @click="saveActivity()">Save</button>
-              </div>
             </div>
 
             <div class="act-history">
-              <template x-for="(item, ai) in actForm.history" :key="ai">
-                <article class="act-row" :class="ai === 0 ? 'is-latest' : ''">
-                  <div class="act-date">
-                    <span class="act-latest" x-show="ai === 0">Last Update</span>
-                    <time x-text="item.when"></time>
-                  </div>
-                  <div class="act-content">
-                    <p>
-                      <span class="act-author" x-show="item.by" x-text="item.by + ' — '"></span>
-                      <span x-text="item.text"></span>
-                    </p>
-                    <div class="act-files" x-show="(item.files || []).length">
-                      <template x-for="(f, fi) in (item.files || [])" :key="fi"><span x-text="f"></span></template>
-                    </div>
-                  </div>
-                </article>
-              </template>
+              <h3 class="act-history-title">Update History</h3>
+              <table class="act-table" aria-label="Update History" x-show="actForm.history.length">
+                <thead>
+                  <tr>
+                    <th scope="col" style="width:25%">Date &amp; time</th>
+                    <th scope="col" style="width:17%">Updated by</th>
+                    <th scope="col" style="width:23%">Stage</th>
+                    <th scope="col">Notes</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  <template x-for="(item, ai) in actForm.history" :key="ai">
+                    <tr class="act-row" :class="{'is-latest': ai === 0, 'is-overdue': ai === 0 && activityOverdue}">
+                      <td>
+                        <time x-text="item.when"></time>
+                        <span class="act-latest" x-show="ai === 0" x-text="activityOverdue ? 'Last Update · Overdue' : 'Last Update'"></span>
+                      </td>
+                      <td x-text="item.by || '—'"></td>
+                      <td><span :class="item.workflow && 'act-workflow'" x-text="item.workflow || '—'"></span></td>
+                      <td>
+                        <div class="act-notes rich-editor" x-html="updateNoteHtml(item.text)"></div>
+                        <div class="act-files" x-show="item.files?.length">
+                          <template x-for="(file, fi) in item.files" :key="fi"><span x-text="file.name || file"></span></template>
+                        </div>
+                      </td>
+                    </tr>
+                  </template>
+                </tbody>
+              </table>
               <p class="act-empty" x-show="!actForm.history.length">No updates recorded yet.</p>
             </div>
+          </div>
+          <div class="register-entry-footer">
+            <p class="req-err" role="alert" x-show="actErr" x-text="actErr"></p>
+            <button type="button" class="ir-dlg-close" @click="closeActivity()">Close</button>
+            <button type="button" class="act-save register-entry-save" :disabled="saving" @click="saveActivity()">Save Update</button>
           </div>
         </div>
       </div>
@@ -548,36 +589,41 @@
       <!-- Add Inquiry (wider — Assign To stays visible without heavy scroll) -->
       <div x-show="addOpen" x-cloak class="ir-dlg-back" @click.self="closeAddInquiry()"
            @keydown.escape.window="addOpen && closeAddInquiry()">
-        <div class="ir-dlg ir-dlg-add" @click.stop>
-          <div class="ir-dlg-head">
-            <h2>Add Inquiry</h2>
-            <button type="button" class="ir-dlg-close" @click="closeAddInquiry()">Close</button>
+        <div class="ir-dlg ir-dlg-add register-entry-dialog" @click.stop role="dialog" aria-modal="true" aria-labelledby="register-inquiry-title">
+          <div class="ir-dlg-head register-entry-head">
+            <h2 id="register-inquiry-title">Add Inquiry</h2>
+            <button type="button" class="ir-dlg-close register-entry-close" aria-label="Close form" @click="closeAddInquiry()">✕</button>
           </div>
-          <form class="ir-dlg-body" style="display:flex;flex-direction:column;gap:14px" @submit.prevent="saveAddInquiry()">
-            <div class="ir-add-grid">
-              <label class="ir-add-field">
-                <span>Received On</span>
-                <input type="date" x-model="addForm.received">
-              </label>
+          <form id="register-inquiry-form" class="ir-dlg-body" style="display:flex;flex-direction:column;gap:14px" @submit.prevent="saveAddInquiry()">
+            <div>
               <label class="ir-add-field">
                 <span>Company</span>
-                <input type="text" x-model="addForm.company" placeholder="Select company" list="ni-company-list" autocomplete="off">
-                <datalist id="ni-company-list">
-                  <template x-for="c in companies" :key="c.id">
-                    <option :value="c.company"></option>
+                <select x-model="addForm.company_id">
+                  <option value="">Select company</option>
+                  <option value="new">+ Add new company</option>
+                  <template x-for="c in companies" :key="'co-' + c.id">
+                    <option :value="String(c.id)" x-text="c.company || c.company_name || ('Company #' + c.id)"></option>
                   </template>
-                </datalist>
+                </select>
               </label>
             </div>
+            <fieldset x-show="addForm.company_id === 'new'" class="ir-add-grid" :disabled="addForm.company_id !== 'new' || saving">
+              <label class="ir-add-field"><span>Company name *</span><input type="text" required maxlength="150" x-model="lead.company"></label>
+              <label class="ir-add-field"><span>Website URL</span><input type="text" maxlength="255" x-model="lead.website" placeholder="company.com"></label>
+              <label class="ir-add-field"><span>Primary email *</span><input required type="email" maxlength="150" x-model="lead.primary"></label>
+              <label class="ir-add-field"><span>Secondary email</span><input type="email" maxlength="150" x-model="lead.secondary"></label>
+              <button type="button" class="req-save" @click="createLead()" :disabled="saving">Save Lead</button>
+              <span role="alert" class="req-err" x-text="leadError"></span>
+            </fieldset>
             <label class="ir-add-field">
               <span>Email Subject</span>
               <input type="text" x-model="addForm.subject" placeholder="Paste the email subject">
             </label>
-            <label class="ir-add-field">
-              <span>Client email / requirement</span>
-              <textarea x-model="addForm.requirement" rows="4" placeholder="Paste or write the client email / requirement"></textarea>
+            <?php $registerEditor('inquiryEditor', 'Client email / requirement', 'Paste the client email or describe the requirement...'); ?>
+            <label class="ir-add-field"><span>Attachments (up to 10 files, 10 MB each)</span>
+              <input type="file" multiple x-ref="inquiryFiles">
             </label>
-            <div class="ir-add-grid">
+            <div>
               <div class="ir-add-field">
                 <span>Inquiry Assign To</span>
                 <div class="ai-assign" x-data="{ open: false, q: '' }" x-effect="if (!addOpen) { open=false; q='' }"
@@ -617,17 +663,13 @@
                   </div>
                 </div>
               </div>
-              <label class="ir-add-field">
-                <span>Due Date</span>
-                <input type="date" x-model="addForm.due_date">
-              </label>
             </div>
             <p class="req-err" x-show="addErr" x-text="addErr"></p>
-            <div style="display:flex;justify-content:space-between;gap:12px;padding-top:2px">
-              <button type="button" class="ir-dlg-close" style="min-height:33px" @click="closeAddInquiry()">Cancel</button>
-              <button type="submit" class="req-save">Save Inquiry</button>
-            </div>
           </form>
+          <div class="register-entry-footer">
+            <button type="button" class="ir-dlg-close" @click="closeAddInquiry()">Cancel</button>
+            <button type="submit" form="register-inquiry-form" :disabled="saving" class="req-save register-entry-save">Save Inquiry</button>
+          </div>
         </div>
       </div>
 
@@ -903,21 +945,8 @@
 
 <script>
 function newInquiryUi() {
-  const RESULT_OPTIONS = [
-    { id: 'Open', name: 'Open' },
-    { id: 'Email communication', name: 'Start Email Communication' },
-    { id: 'Team assigned', name: 'Assign to Team' },
-    { id: 'Meeting done', name: 'Meeting Done by Zoom/Phone Call' },
-    { id: 'Proposal submitted', name: 'Proposal Submitted /Cost Submitted' },
-    { id: 'Follow-up done', name: 'Follow Up Done (Minimum 1 Follow up)' },
-    { id: 'No client response', name: 'No Response from Client' },
-    { id: 'Won', name: 'Project Won' },
-    { id: 'Lost', name: 'Project Lost' },
-    { id: 'PM assigned', name: 'Assign to PM for Launch' },
-    { id: 'Other', name: 'Other ( Write please)' },
-  ];
-  const UPDATE_TYPE_OPTIONS = RESULT_OPTIONS.filter(o => o.id !== 'Open');
-  const CLOSED = new Set(['Won', 'Lost']);
+  const RESULT_OPTIONS = ['Open', 'Closed', 'Hold'].map(id => ({ id, name: id }));
+  const CLOSED = new Set(['Won', 'Lost', 'Closed', 'Invoiced']);
   const ASSIGN_WORKFLOWS = new Set(['Team assigned', 'PM assigned']);
   const SERVICE_GROUPS = [
     ['Research studies', ['Market Research', 'Quantitative Research', 'Qualitative Research', 'B2B Research']],
@@ -926,81 +955,36 @@ function newInquiryUi() {
     ['Analysis & reporting', ['Quantitative Analysis', 'Qualitative Analysis', 'Report Writing', 'Dashboards & Visualisation']],
     ['Language & data support', ['Translation & Localisation', 'Data Cleaning', 'Coding & Tabulation']],
   ];
-  const DEMO_REQ = 'Dear Survey Pacific team,\n\nWe need feasibility and costing for an India study with senior business leaders.\n\nRecruitment target: N=200 C-level / C-1 decision makers in metro and Tier-1 cities. Age 35–60. Soft quotas by industry (Manufacturing, BFSI, IT/ITES, Pharma). Online English survey, 15–20 minutes, expected IR around 30%.\n\nPlease share field timelines, sample feasibility and a cost estimate by Friday.\n\nKind regards,\nJames Carter\nNorthbridge Fieldwork';
 
-  const companySeed = [
-    { id: 'c1', company: 'Northbridge Fieldwork (Demo)', contactType: 'Vendor', country: 'United Kingdom', industry: 'Market Research', website: 'https://company2.example', person: 'James Carter', emails: ['research@company2.example', 'projects@company2.example', 'sales@company2.example', 'operations@company2.example'], phone: '00000 00000', services: ['Market Research', 'Quantitative Research', 'Online Surveys & Panels'], notes: '', files: [], foundBy: 'Priya Shah', handledBy: 'Priya Shah', addedOn: '2026-11-20', lastEdited: '2026-12-04', updates: [{ when: '04 Dec 2026', by: 'Priya Shah', text: 'Company profile updated with additional emails and services.' }, { when: '20 Nov 2026', by: 'Rahul Mehta', text: 'Initial vendor record created.' }] },
-    { id: 'c2', company: 'Oakline Financial Research (Demo)', contactType: 'Client', country: 'India', industry: 'Financial Services', website: 'https://company10.example', person: 'Kavya Rao', emails: ['research@company10.example', 'projects@company10.example', 'sales@company10.example', 'operations@company10.example'], phone: '00000 00000', services: ['Data Cleaning', 'In-Depth Interviews', 'Market Research'], notes: 'Fictional company for previewing the register.', files: [], foundBy: 'Parthiv', handledBy: 'Parthiv', addedOn: '2026-11-18', lastEdited: '2026-11-18', updates: [{ when: '18 Nov 2026', by: 'Parthiv', text: 'Demo company profile prepared for register preview.' }] },
-    { id: 'c3', company: 'Meridian Sample Partners (Demo)', contactType: 'Vendor', country: 'Singapore', industry: 'Market Research', website: 'https://meridian.example', person: 'Wei Ling', emails: ['hello@meridian.example'], phone: '', services: ['Online Surveys & Panels'], notes: '', files: [], foundBy: 'Amit Verma', handledBy: 'Amit Verma', addedOn: '2026-12-04', lastEdited: '2026-12-04', updates: [] },
-    { id: 'c4', company: 'Blue Harbor Insights (Demo)', contactType: 'Client', country: 'United Kingdom', industry: 'Financial Services', website: 'https://blueharbor.example', person: 'Emily Clarke', emails: ['bd@blueharbor.example'], phone: '', services: ['Qualitative Research'], notes: '', files: [], foundBy: 'Sneha Patil', handledBy: 'Sneha Patil', addedOn: '2026-12-04', lastEdited: '2026-12-04', updates: [] },
-    { id: 'c5', company: 'Harborline Panels Ltd (Demo)', contactType: 'Vendor', country: 'Australia', industry: 'Market Research', website: 'https://harborline.example', person: 'Tom Harris', emails: ['panels@harborline.example'], phone: '', services: ['Online Surveys & Panels', 'CATI / Telephone Surveys'], notes: '', files: [], foundBy: 'Priya Shah', handledBy: 'Priya Shah', addedOn: '2026-12-04', lastEdited: '2026-12-04', updates: [] },
-  ];
+  function fmtWhen(raw) {
+    if (!raw) return '';
+    const s = String(raw);
+    const d = new Date(s.includes('T') ? s : (s.slice(0, 19).replace(' ', 'T')));
+    if (Number.isNaN(d.getTime())) return s;
+    const months = ['Jan','Feb','Mar','Apr','May','Jun','Jul','Aug','Sep','Oct','Nov','Dec'];
+    let h = d.getHours();
+    const m = String(d.getMinutes()).padStart(2, '0');
+    const ap = h >= 12 ? 'pm' : 'am';
+    h = h % 12 || 12;
+    return String(d.getDate()).padStart(2, '0') + ' ' + months[d.getMonth()] + ' ' + d.getFullYear()
+      + ', ' + h + ':' + m + ' ' + ap;
+  }
 
-  const seed = [
-    {
-      id: 1, received: '2026-12-04', company: 'Northbridge Fieldwork (Demo)',
-      subject: 'India senior business leaders survey (Example)',
-      requirement: DEMO_REQ, requirementHtml: '', files: [],
-      last_update: '2026-12-04',
-      owner: 'Priya Shah',
-      updates: [
-        { when: '04 Dec 2026, 2:30 pm', by: 'Priya Shah', workflow: '', text: 'Asked the client to confirm target cities and the recruitment criteria.', files: [] },
-        { when: '04 Dec 2026, 11:30 am', by: 'Priya Shah', workflow: '', text: 'Demo: Discussed the audience profile with the client. City list and recruitment criteria still need confirmation.', files: [] },
-        { when: '04 Dec 2026, 9:30 am', by: 'Priya Shah', workflow: '', text: 'Demo: Received the client RFQ and reviewed the project brief.', files: [] },
-      ],
-      result: 'Open',
-      remarks: [{ role: 'Admin', by: '', when: '04 Dec 2026', text: 'Demo row — replace with live inquiry notes.' }],
-      created_by: 'Priya Shah', assign_to: ['Shalini Singh'], due_date: '',
-    },
-    {
-      id: 2, received: '2026-12-04', company: 'Oakline Financial Research (Demo)',
-      subject: 'APAC consumer panel feasibility (Example)',
-      requirement: 'Feasibility for APAC consumer panel, multi-market soft launch.', requirementHtml: '', files: [],
-      last_update: '2026-12-04',
-      updates: [{ when: '04 Dec 2026', by: 'Rahul Mehta', text: 'Waiting on panel specs from client.' }],
-      result: 'Open',
-      remarks: [{ role: 'Admin', by: '', when: '04 Dec 2026', text: 'Demo remark for admin review.' }],
-      created_by: 'Rahul Mehta', assign_to: ['Ekta Shah'], due_date: '',
-    },
-    {
-      id: 3, received: '2026-12-04', company: 'Meridian Sample Partners (Demo)',
-      subject: 'Singapore B2B decision makers (Example)',
-      requirement: 'B2B DM sample in Singapore, N=250 online.', requirementHtml: '', files: [],
-      last_update: '2026-12-04',
-      updates: [{ when: '04 Dec 2026', by: 'Amit Verma', text: 'Client declined after cost review.' }],
-      result: 'Lost',
-      remarks: [{ role: 'Admin', by: '', when: '04 Dec 2026', text: 'Closed as Project Lost — budget mismatch.' }],
-      created_by: 'Amit Verma', assign_to: ['Parthiv'], due_date: '',
-    },
-    {
-      id: 4, received: '2026-12-04', company: 'Blue Harbor Insights (Demo)',
-      subject: 'UK wealth managers IDI (Example)',
-      requirement: '20 IDIs with UK wealth managers over 3 weeks.', requirementHtml: '', files: [],
-      last_update: '2026-12-04',
-      updates: [{ when: '04 Dec 2026', by: 'Sneha Patil', text: 'Proposal accepted — handoff to PM.' }],
-      result: 'Won',
-      remarks: [{ role: 'Admin', by: '', when: '04 Dec 2026', text: 'Project Won — kickoff scheduled.' }],
-      created_by: 'Sneha Patil', assign_to: ['Dhruv'], due_date: '',
-    },
-    {
-      id: 5, received: '2026-12-04', company: 'Harborline Panels Ltd (Demo)',
-      subject: 'SEA employee pulse tracker (Example)',
-      requirement: 'Monthly employee pulse SG/MY/ID, N=800/mo.', requirementHtml: '', files: [],
-      last_update: '2026-12-04',
-      updates: [{ when: '04 Dec 2026', by: 'Priya Shah', text: 'Brief received; scoping in progress.' }],
-      result: 'Open',
-      remarks: [],
-      created_by: 'Priya Shah', assign_to: ['Zula Prajapati'], due_date: '',
-    },
-  ];
+  function clientRequestId() {
+    if (window.crypto && crypto.randomUUID) return crypto.randomUUID();
+    return 'inq-' + Date.now() + '-' + Math.random().toString(36).slice(2, 10);
+  }
 
   return {
-    rows: seed.map(row => ({ ...row, initial_assignees: [...row.assign_to] })),
-    companies: companySeed,
-    filters: { result: '', owner: '' },
+    rows: [],
+    companies: [],
+    loading: false,
+    loadError: '',
+    saving: false,
+    filters: { result: '', creator: '' },
     serviceGroups: SERVICE_GROUPS,
     resultOptions: RESULT_OPTIONS,
-    updateTypeOptions: UPDATE_TYPE_OPTIONS,
+    updateTypeOptions: RESULT_OPTIONS,
     resultOpen: false, resultErr: '',
     resultForm: { id: null, subject: '', result: 'Open', other: '' },
     reqViewOpen: false,
@@ -1009,43 +993,35 @@ function newInquiryUi() {
     reqForm: { id: null, subject: '', company: '', html: '', files: [] },
     actOpen: false, actErr: '',
     actForm: {
-      id: null, subject: '', company: '', owner: '', workflow: '', other: '', note: '',
-      assign_to: [], due_date: '', files: [], history: [],
+      id: null, subject: '', company: '', owner: '', workflow: '', other: '',
+      assign_to: [], originalSelection: [], due_date: '', history: [],
     },
     rmkOpen: false, rmkErr: '',
     rmkForm: { id: null, subject: '', company: '', role: 'Admin', member: '', note: '', history: [] },
     addOpen: false, addErr: '',
-    addForm: { received: '', company: '', subject: '', requirement: '', assign_to: [], due_date: '', result: 'Open' },
+    addForm: { received: '', company_id: '', subject: '', requirement: '', assign_to: [], due_date: '', result: 'Open', client_request_id: '' },
     cdOpen: false, cdRow: null,
     coOpen: false, coErr: '', coServiceOpen: false, coHistoryOpen: false, _coEmailSeq: 1,
     coForm: {
       id: null, contactType: 'Client', company: '', country: '', industry: '', website: '', person: '',
-      emails: [{ id: 1, value: '' }], phone: '', services: [], notes: '', files: [], updates: [],
+      emails: [{ id: 1, value: '' }], phone: '', services: [], notes: '', files: [], pendingFiles: [], updates: [],
     },
 
-    /** Portal accounts (Me/Self first). Falls back to demo names if root has none. */
+    init() {
+      this.$watch('view', page => { if (page === 'new_inquiry') this.reload(); });
+      if (this.view === 'new_inquiry') this.reload();
+    },
+
     get assignPeople() {
-      const accounts = this.assignableAccounts || [];
-      if (accounts.length) {
-        return accounts.map(a => ({
+      return (this.assignableAccounts || [])
+        .filter(a => a.role !== 'Client')
+        .map(a => ({
           id: a.id,
           name: a.name,
           label: a._isMe ? 'Self' : a.name,
-          sub: a._isMe ? ((a.name || '') + (a.role ? ' · ' + a.role : '')) : (a.role || a._sub || ''),
-          isMe: !!a._isMe,
+          sub: a._isMe ? a.name + ' · ' + a.role : a.role,
+          isMe: a._isMe,
         }));
-      }
-      const me = this.currentUser || 'Self';
-      return [
-        { id: 'self', name: me, label: 'Self', sub: me, isMe: true },
-        { id: 'd1', name: 'Shalini Singh', label: 'Shalini Singh', sub: '', isMe: false },
-        { id: 'd2', name: 'Ekta Shah', label: 'Ekta Shah', sub: '', isMe: false },
-        { id: 'd3', name: 'Zula Prajapati', label: 'Zula Prajapati', sub: '', isMe: false },
-        { id: 'd4', name: 'Parthiv', label: 'Parthiv', sub: '', isMe: false },
-        { id: 'd5', name: 'Mahendra Gangwar', label: 'Mahendra Gangwar', sub: '', isMe: false },
-        { id: 'd6', name: 'Aradhya Arya', label: 'Aradhya Arya', sub: '', isMe: false },
-        { id: 'd7', name: 'Dhruv', label: 'Dhruv', sub: '', isMe: false },
-      ];
     },
     get teamMembers() {
       return this.assignPeople.map(p => p.name);
@@ -1064,25 +1040,28 @@ function newInquiryUi() {
     isMeName(name) {
       const p = this.assignPeople.find(x => x.name === name);
       if (p) return !!p.isMe;
-      return !!(this.$root && this.$root.currentUser && name === this.$root.currentUser);
+      return !!(this.currentUser && name === this.currentUser);
     },
     assigneeDisplay(name) {
       const p = this.assignPeople.find(x => x.name === name);
       if (p) return p.label;
-      if (this.$root && this.$root.currentUser && name === this.$root.currentUser) return 'Self';
+      if (this.currentUser && name === this.currentUser) return 'Self';
       return name || '';
     },
 
+    get creators() {
+      return [...new Set(this.rows.map(row => row.created_by).filter(Boolean))].sort((a, b) => a.localeCompare(b));
+    },
+    isOverdue(row) {
+      if (!row.due_date || CLOSED.has(row.result)) return false;
+      const today = new Date().toLocaleDateString('sv-SE', { timeZone: 'Asia/Kolkata' });
+      return row.due_date.slice(0, 10) < today;
+    },
     get filteredRows() {
       const f = this.filters;
       return this.rows.filter(r => {
-        if (f.result) {
-          if (f.result === 'Open') { if (CLOSED.has(r.result)) return false; }
-          else if (r.result !== f.result) return false;
-        }
-        if (f.owner) {
-          if (!r.initial_assignees.includes(f.owner)) return false;
-        }
+        if (f.result && this.resultDisplay(r.result) !== f.result) return false;
+        if (f.creator && r.created_by !== f.creator) return false;
         return true;
       });
     },
@@ -1117,18 +1096,251 @@ function newInquiryUi() {
       const list = this.filteredRows;
       return {
         inquiries: list.length,
-        open: list.filter(r => !CLOSED.has(r.result)).length,
+        open: list.filter(r => !CLOSED.has(r.result) && r.result !== 'Hold').length,
         won: list.filter(r => r.result === 'Won').length,
       };
-    },
-    get needsAssignFields() {
-      return ASSIGN_WORKFLOWS.has(this.actForm.workflow);
     },
     get needsOtherText() {
       return this.actForm.workflow === 'Other';
     },
 
-    resetFilters() { this.filters = { result: '', owner: '' }; },
+    toast(msg, type) {
+      if (this.addToast) this.addToast(msg, type || 'success');
+    },
+    async apiInq(action, body) {
+      const r = await fetch('api/sales-inquiries.php', {
+        method: 'POST',
+        headers: spHeaders(true),
+        body: JSON.stringify({ action, ...(body || {}) }),
+      });
+      const d = await r.json().catch(() => ({ ok: false, message: 'Invalid server response.' }));
+      if (d.csrf) window.__spCsrf = d.csrf;
+      if (d.ok && ['create','add_update','assign','reassign'].includes(action)) window.dispatchEvent(new Event('sales-notifications'));
+      d._http = r.status;
+      return d;
+    },
+    async apiCo(action, body) {
+      const r = await fetch('api/companies.php', {
+        method: 'POST',
+        headers: spHeaders(true),
+        body: JSON.stringify({ action, ...(body || {}) }),
+      });
+      const d = await r.json().catch(() => ({ ok: false, message: 'Invalid server response.' }));
+      if (d.csrf) window.__spCsrf = d.csrf;
+      if (d.ok && ['create','add_update','assign','reassign'].includes(action)) window.dispatchEvent(new Event('sales-notifications'));
+      d._http = r.status;
+      return d;
+    },
+
+    mapCompanyList(c) {
+      return {
+        id: c.id,
+        company: c.company_name,
+        contactType: c.contact_role || 'Client',
+        alsoVendor: !!c.also_vendor,
+        country: c.country || '',
+        industry: c.industry || '',
+        website: '',
+        person: '',
+        emails: c.primary_email ? [c.primary_email] : [],
+        phone: '',
+        services: [],
+        notes: '',
+        files: [],
+        foundBy: c.created_by_name || '',
+        handledBy: c.handled_by_name || '',
+        addedOn: String(c.created_at || '').slice(0, 10),
+        lastEdited: String(c.updated_at || '').slice(0, 10),
+        updates: [],
+      };
+    },
+    mapCompanyDetail(c) {
+      const base = this.mapCompanyList(c);
+      return {
+        ...base,
+        website: c.website || '',
+        person: c.contact_person || '',
+        emails: c.emails || base.emails,
+        phone: c.phone || '',
+        services: c.services || [],
+        notes: c.notes || '',
+        files: (c.files || []).map(f => f.name || f),
+        fileRows: c.files || [],
+        updates: (c.updates || []).map(u => ({
+          when: u.when || fmtWhen(u.created_at),
+          by: u.by || '',
+          text: u.text || '',
+        })),
+        foundBy: c.created_by_name || base.foundBy,
+        handledBy: c.handled_by_name || base.handledBy,
+      };
+    },
+    mapUpdates(list) {
+      return (list || [])
+        .filter(u => !u.type || u.type === 'inquiry_workflow')
+        .map(u => ({
+          when: fmtWhen(u.when),
+          by: u.by || '',
+          workflow: u.workflow || '',
+          text: u.text || '',
+          files: u.files || [],
+        }));
+    },
+    mapRemarks(list) {
+      return (list || [])
+        .filter(u => u.type === 'admin_remark' || u.type === 'team_reply')
+        .map(u => ({
+          role: u.type === 'team_reply' ? 'Team' : 'Admin',
+          by: u.type === 'team_reply' ? (u.by || '') : '',
+          when: fmtWhen(u.when),
+          text: u.text || '',
+        }));
+    },
+    mapListRow(r) {
+      const originals = r.original_assign_to || [];
+      const active = r.assign_to || [];
+      return {
+        id: r.id,
+        code: r.code || '',
+        company_id: r.company_id,
+        company: r.company_name || '',
+        subject: r.subject || '',
+        requirement: '',
+        requirementHtml: '',
+        files: [],
+        received: r.received_on || '',
+        last_update: r.last_update || String(r.updated_at || '').slice(0, 10),
+        result: r.result || 'Open',
+        resultOther: '',
+        updates: [],
+        remarks: [],
+        created_by: r.created_by_name || '',
+        owner: r.handled_by_name || (active[0] || ''),
+        assign_to: [...active],
+        initial_assignees: [...originals],
+        due_date: r.due_date || '',
+        launched_project_id: r.launched_project_id || null,
+        _detailLoaded: false,
+        _hasReq: true,
+      };
+    },
+    applyDetail(row, d) {
+      if (!row || !d) return row;
+      row.company_id = d.company_id;
+      row.company = d.company_name || row.company;
+      row.subject = d.subject || row.subject;
+      row.requirement = d.requirement || '';
+      row.requirementHtml = /^<(div|p|b|i|u|ol|ul|a|strong|em|br)\b/i.test(row.requirement) ? this.cleanRequirement(row.requirement) : '';
+      row.files = (d.files || []).map(f => f.name || f);
+      row.fileRows = d.files || [];
+      row.result = d.result || row.result;
+      row.received = d.received_on || row.received;
+      row.last_update = d.last_update || row.last_update;
+      row.due_date = d.due_date || '';
+      row.created_by = d.created_by_name || row.created_by;
+      row.owner = d.handled_by_name || row.owner;
+      row.assign_to = [...(d.assign_to || [])];
+      row.initial_assignees = [...(d.original_assign_to || row.initial_assignees || [])];
+      row.updates = this.mapUpdates(d.updates);
+      row.remarks = this.mapRemarks(d.updates);
+      row.launched_project_id = d.launched_project_id || row.launched_project_id || null;
+      row._detailLoaded = true;
+      row._hasReq = !!String(row.requirement || '').trim();
+      return row;
+    },
+    canLaunch(row) {
+      return !!(row && row.id && !row.launched_project_id);
+    },
+    /** Open Launch Project form prefilled from this sales inquiry (does not auto-create). */
+    async openLaunchProjectForm(row) {
+      if (!this.canLaunch(row) || this.saving) return;
+      if (typeof this.openLaunchFromSalesInquiry !== 'function') {
+        this.toast('Launch Project form is unavailable on this page.', 'info');
+        return;
+      }
+      this.saving = true;
+      try {
+        await this.ensureDetail(row);
+        let company = this.companies.find(c => Number(c.id) === Number(row.company_id)) || null;
+        if (row.company_id) {
+          const cd = await this.apiCo('detail', { id: row.company_id });
+          if (cd.ok && cd.data) {
+            company = this.mapCompanyDetail(cd.data);
+            const idx = this.companies.findIndex(c => Number(c.id) === Number(company.id));
+            if (idx >= 0) this.companies.splice(idx, 1, company);
+            else this.companies.push(company);
+          }
+        }
+        const emails = (company && company.emails) || [];
+        const code = row.code || ('INQ-' + String(row.id).padStart(6, '0'));
+        const dueIso = row.due_date
+          ? String(row.due_date).slice(0, 10)
+          : (() => {
+              const d = new Date();
+              d.setDate(d.getDate() + 7);
+              return d.toLocaleDateString('en-CA');
+            })();
+        this.openLaunchFromSalesInquiry({
+          salesInquiryId: row.id,
+          salesCode: code,
+          date: row.received || new Date().toLocaleDateString('en-CA'),
+          client: (company && company.person) || row.company || '',
+          company: (company && company.company) || row.company || '',
+          country: (company && company.country) || 'India',
+          website: (company && company.website) || '',
+          phone: (company && company.phone) || '',
+          email: emails[0] || '',
+          emailSecondary: emails[1] || '',
+          emailSubject: row.subject || '',
+          requirement: row.requirement || '',
+          assignTo: [...(row.assign_to || row.initial_assignees || [])],
+          dueDate: dueIso,
+          taskInstruction: 'Continue from sales inquiry ' + code + '.',
+        });
+      } finally {
+        this.saving = false;
+      }
+    },
+    async ensureDetail(row) {
+      if (!row || row._detailLoaded) return row;
+      const d = await this.apiInq('detail', { id: row.id });
+      if (d.ok && d.data) {
+        this.applyDetail(row, d.data);
+      }
+      return row;
+    },
+    async reload() {
+      this.loading = true;
+      this.loadError = '';
+      try {
+        const [inq, cos] = await Promise.all([
+          this.apiInq('list', {}),
+          this.apiCo('list', {}),
+        ]);
+        if (!inq.ok) {
+          this.loadError = inq.message || 'Could not load inquiries.';
+          this.rows = [];
+        } else {
+          this.rows = (inq.data || []).map(r => this.mapListRow(r));
+        }
+        if (cos.ok) {
+          this.companies = (cos.data || []).map(c => this.mapCompanyList(c));
+        } else if (!this.loadError) {
+          this.loadError = cos.message || 'Could not load companies.';
+        }
+      } catch (e) {
+        this.loadError = 'Could not load inquiries.';
+        this.rows = [];
+      } finally {
+        this.loading = false;
+      }
+    },
+
+    resetFilters() { this.filters = { result: '', creator: '' }; },
+    fmtShortDate(value) {
+      const match = /^(\d{4})-(\d{2})-(\d{2})/.exec(String(value || ''));
+      return match ? Number(match[3]) + '/' + Number(match[2]) : this.fmtDate(value);
+    },
     fmtDate(value) {
       if (!value) return '—';
       const raw = String(value).slice(0, 10);
@@ -1143,25 +1355,15 @@ function newInquiryUi() {
       return String(d.getDate()).padStart(2, '0') + ' ' + months[d.getMonth()] + ' ' + d.getFullYear();
     },
     fmtNowTime() {
-      const d = new Date();
-      const months = ['Jan','Feb','Mar','Apr','May','Jun','Jul','Aug','Sep','Oct','Nov','Dec'];
-      let h = d.getHours();
-      const m = String(d.getMinutes()).padStart(2, '0');
-      const ap = h >= 12 ? 'pm' : 'am';
-      h = h % 12 || 12;
-      return String(d.getDate()).padStart(2, '0') + ' ' + months[d.getMonth()] + ' ' + d.getFullYear()
-        + ', ' + h + ':' + m + ' ' + ap;
+      return fmtWhen(new Date().toISOString());
     },
     resultDisplay(id) {
-      if (id === 'Won') return 'Project Won';
-      if (id === 'Lost') return 'Project Lost';
-      if (!id || id === 'Open' || !CLOSED.has(id)) return 'Open';
-      return RESULT_OPTIONS.find(o => o.id === id)?.name || id;
+      if (id === 'Hold') return 'Hold';
+      return CLOSED.has(id) ? 'Closed' : 'Open';
     },
     resultTone(id) {
-      if (id === 'Won') return 'ir-tone-green';
-      if (id === 'Lost') return 'ir-tone-red';
-      return 'ir-tone-muted';
+      if (id === 'Hold') return 'ir-tone-hold';
+      return CLOSED.has(id) ? 'ir-tone-green' : 'ir-tone-muted';
     },
     escHtml(text) {
       return String(text || '')
@@ -1182,37 +1384,50 @@ function newInquiryUi() {
       this.resultErr = '';
       this.resultOpen = true;
     },
-    saveResult() {
+    async saveResult() {
       this.resultErr = '';
       if (this.resultForm.result === 'Other' && !String(this.resultForm.other || '').trim()) {
         this.resultErr = 'Please write the result.';
         return;
       }
-      const row = this.rows.find(r => r.id === this.resultForm.id);
-      if (row) {
-        row.result = this.resultForm.result;
-        row.resultOther = this.resultForm.result === 'Other' ? String(this.resultForm.other).trim() : '';
-        row.last_update = new Date().toLocaleDateString('en-CA');
-        const note = 'Inquiry result updated to ' + this.resultDisplay(row.result) + '.';
-        row.updates = [{ when: this.fmtNow(), by: this.currentActor, text: note }, ...(row.updates || [])];
+      this.saving = true;
+      try {
+        const d = await this.apiInq('add_update', {
+          id: this.resultForm.id,
+          workflow: this.resultForm.result,
+          other: this.resultForm.result === 'Other' ? String(this.resultForm.other).trim() : '',
+          note: 'Inquiry result updated to ' + this.resultDisplay(this.resultForm.result) + '.',
+        });
+        if (!d.ok) {
+          this.resultErr = d.message || 'Could not save result.';
+          return;
+        }
+        const row = this.rows.find(r => r.id === this.resultForm.id);
+        if (row && d.inquiry) this.applyDetail(row, d.inquiry);
+        this.resultOpen = false;
+        this.toast('Inquiry result updated');
+      } finally {
+        this.saving = false;
       }
-      this.resultOpen = false;
-      if (this.$root && this.$root.addToast) this.$root.addToast('Inquiry result updated (preview only)');
     },
 
     hasRequirement(row) {
       if (!row) return false;
-      const plain = String(row.requirement || '').trim();
-      if (plain) return true;
-      return !!this.htmlToPlain(row.requirementHtml || '').trim();
+      if (row._detailLoaded) {
+        const plain = String(row.requirement || '').trim();
+        if (plain) return true;
+        return !!this.htmlToPlain(row.requirementHtml || '').trim();
+      }
+      return row._hasReq !== false;
     },
-    openRequirementView(row) {
+    async openRequirementView(row) {
+      await this.ensureDetail(row);
       this.reqView = {
         id: row.id,
         subject: row.subject,
         company: row.company,
         html: row.requirementHtml || this.plainToHtml(row.requirement || ''),
-        files: [...(row.files || [])],
+        files: [...(row.fileRows || [])],
       };
       this.reqViewOpen = true;
     },
@@ -1233,7 +1448,7 @@ function newInquiryUi() {
         html: row.requirementHtml || this.plainToHtml(row.requirement || ''),
         files: [...(row.files || [])],
       };
-      this.reqErr = '';
+      this.reqErr = 'Requirement text is set when the inquiry is created and cannot be edited here yet. Attachments can be added from Inquiry Updates.';
       this.reqOpen = true;
       this.$nextTick(() => {
         if (this.$refs.reqEditor) this.$refs.reqEditor.innerHTML = this.reqForm.html || '';
@@ -1249,31 +1464,34 @@ function newInquiryUi() {
       if (this.$refs.reqEditor) this.reqForm.html = this.$refs.reqEditor.innerHTML;
     },
     onReqFiles(e) {
-      const names = Array.from(e.target.files || []).map(f => f.name);
-      this.reqForm.files = [...this.reqForm.files, ...names].slice(0, 10);
       e.target.value = '';
     },
     saveRequirement() {
-      this.reqErr = '';
-      const html = this.$refs.reqEditor ? this.$refs.reqEditor.innerHTML : this.reqForm.html;
-      const plain = this.htmlToPlain(html);
-      if (plain.length > 15000) {
-        this.reqErr = 'Email is too large. Shorten it or attach the file.';
-        return;
-      }
-      const row = this.rows.find(r => r.id === this.reqForm.id);
-      if (row) {
-        row.requirementHtml = html;
-        row.requirement = plain;
-        row.files = [...this.reqForm.files];
-        row.last_update = new Date().toLocaleDateString('en-CA');
-        row.updates = [{ when: this.fmtNow(), by: this.currentActor, text: 'Client email / requirement updated.' }, ...(row.updates || [])];
-      }
-      this.closeRequirement();
-      if (this.$root && this.$root.addToast) this.$root.addToast('Requirement saved (preview only)');
+      this.reqErr = 'Requirement text is set when the inquiry is created and cannot be edited here yet.';
     },
 
-    openLastUpdate(row) {
+    get activityOverdue() {
+      const row = this.rows.find(item => item.id === this.actForm.id);
+      return row && this.isOverdue(row);
+    },
+    formatRegisterText(editor, command) {
+      editor.focus();
+      if (command === 'clear') {
+        editor.replaceChildren();
+        return;
+      }
+      let url = null;
+      if (command === 'createLink') {
+        url = (prompt('Enter link URL:') || '').trim();
+        if (!/^https?:[/][/]/i.test(url)) return;
+      }
+      document.execCommand(command, false, url);
+    },
+    updateNoteHtml(text) {
+      return text.startsWith('<div data-sp-note>') ? this.cleanRequirement(text) : this.plainToHtml(text);
+    },
+    async openLastUpdate(row) {
+      await this.ensureDetail(row);
       this.actForm = {
         id: row.id,
         subject: row.subject,
@@ -1281,25 +1499,23 @@ function newInquiryUi() {
         owner: row.owner || (Array.isArray(row.assign_to) && row.assign_to[0]) || this.currentActor || '',
         workflow: '',
         other: '',
-        note: '',
         assign_to: [...(row.assign_to || [])],
         due_date: row.due_date || '',
         files: [],
+        originalSelection: [...(row.assign_to || [])],
+        originalDueDate: row.due_date || '',
         history: [...(row.updates || [])],
       };
       this.actErr = '';
+      this.$refs.updateEditor.replaceChildren();
       this.actOpen = true;
     },
     closeActivity() {
       this.actOpen = false;
       this.actErr = '';
     },
-    onActFiles(e) {
-      const names = Array.from(e.target.files || []).map(f => f.name);
-      this.actForm.files = [...this.actForm.files, ...names].slice(0, 10);
-      e.target.value = '';
-    },
-    saveActivity() {
+    async saveActivity() {
+      if (this.saving) return;
       this.actErr = '';
       if (!this.actForm.workflow) {
         this.actErr = 'Select an update type.';
@@ -1309,7 +1525,12 @@ function newInquiryUi() {
         this.actErr = 'Please write the update type.';
         return;
       }
-      if (ASSIGN_WORKFLOWS.has(this.actForm.workflow)) {
+      const before = this.actForm.originalSelection;
+      const assign = ASSIGN_WORKFLOWS.has(this.actForm.workflow)
+        || this.actForm.due_date !== this.actForm.originalDueDate
+        || this.actForm.assign_to.length !== before.length
+        || this.actForm.assign_to.some(name => !before.includes(name));
+      if (assign) {
         if (!this.actForm.assign_to.length) {
           this.actErr = 'Select at least one team member to assign.';
           return;
@@ -1319,44 +1540,52 @@ function newInquiryUi() {
           return;
         }
       }
-      const note = String(this.actForm.note || '').trim();
+      const editor = this.$refs.updateEditor;
+      const note = editor.innerText.trim();
       if (!note) { this.actErr = 'Write what you did, up to 3,000 characters.'; return; }
-      if (note.length > 3000) { this.actErr = 'Write what you did, up to 3,000 characters.'; return; }
+      if (Array.from(note).length > 3000) { this.actErr = 'Write what you did, up to 3,000 characters.'; return; }
 
-      const workflowLabel = this.actForm.workflow === 'Other'
-        ? String(this.actForm.other).trim()
-        : (UPDATE_TYPE_OPTIONS.find(o => o.id === this.actForm.workflow)?.name || this.actForm.workflow);
-
-      const row = this.rows.find(r => r.id === this.actForm.id);
-      const entry = {
-        when: this.fmtNowTime(),
-        by: this.actForm.owner || this.currentActor || '',
-        workflow: workflowLabel,
-        text: note,
-        files: [...this.actForm.files],
-      };
-      if (row) {
-        row.updates = [entry, ...(row.updates || [])];
-        row.last_update = new Date().toLocaleDateString('en-CA');
-        if (['Won', 'Lost', 'Email communication', 'Team assigned', 'Meeting done', 'Proposal submitted', 'Follow-up done', 'No client response', 'PM assigned', 'Other'].includes(this.actForm.workflow)) {
-          row.result = this.actForm.workflow === 'Other' ? 'Other' : this.actForm.workflow;
-          if (this.actForm.workflow === 'Other') row.resultOther = String(this.actForm.other).trim();
+      this.saving = true;
+      try {
+        const body = {
+          id: this.actForm.id,
+          workflow: this.actForm.workflow,
+          other: this.actForm.workflow === 'Other' ? String(this.actForm.other).trim() : '',
+          note,
+          note_html: this.cleanRequirement(editor.innerHTML),
+        };
+        if (assign) {
+          body.assign_to = [...this.actForm.assign_to];
+          body.due_date = this.actForm.due_date;
         }
-        if (ASSIGN_WORKFLOWS.has(this.actForm.workflow)) {
-          row.assign_to = [...this.actForm.assign_to];
-          row.due_date = this.actForm.due_date;
-          row.owner = this.actForm.owner || row.owner;
+        const d = await this.apiInq('add_update', body);
+        if (!d.ok) {
+          this.actErr = d.message || 'Could not save update.';
+          return;
         }
-        this.actForm.history = [...row.updates];
+        const row = this.rows.find(r => r.id === this.actForm.id);
+        if (row && d.inquiry) this.applyDetail(row, d.inquiry);
+        else await this.reload();
+        editor.replaceChildren();
+        this.actForm.workflow = '';
+        this.actForm.other = '';
+        if (row) {
+          this.actForm.history = [...(row.updates || [])];
+          this.actForm.assign_to = [...(row.assign_to || [])];
+          this.actForm.originalSelection = [...this.actForm.assign_to];
+          this.actForm.due_date = row.due_date || '';
+          this.actForm.originalDueDate = this.actForm.due_date;
+        }
+        this.toast('Update saved');
+      } catch (_) {
+        this.actErr = 'Could not confirm the update. Check Update History before retrying.';
+      } finally {
+        this.saving = false;
       }
-      this.actForm.note = '';
-      this.actForm.workflow = '';
-      this.actForm.other = '';
-      this.actForm.files = [];
-      if (this.$root && this.$root.addToast) this.$root.addToast('Update saved (preview only)');
     },
 
-    openRemark(row) {
+    async openRemark(row) {
+      await this.ensureDetail(row);
       this.rmkForm = {
         id: row.id,
         subject: row.subject,
@@ -1369,7 +1598,7 @@ function newInquiryUi() {
       this.rmkErr = '';
       this.rmkOpen = true;
     },
-    saveRemark() {
+    async saveRemark() {
       this.rmkErr = '';
       const note = String(this.rmkForm.note || '').trim();
       if (!note) { this.rmkErr = 'Enter a remark, up to 3,000 characters.'; return; }
@@ -1377,41 +1606,24 @@ function newInquiryUi() {
         this.rmkErr = 'Select your name for a Team Reply.';
         return;
       }
-      const entry = {
-        role: this.rmkForm.role,
-        by: this.rmkForm.role === 'Team' ? this.rmkForm.member : '',
-        when: this.fmtNow(),
-        text: note,
-      };
-      const row = this.rows.find(r => r.id === this.rmkForm.id);
-      if (row) {
-        row.remarks = [entry, ...(row.remarks || [])];
-        row.remark = note;
-        this.rmkForm.history = [...row.remarks];
+      this.saving = true;
+      try {
+        const action = this.rmkForm.role === 'Team' ? 'team_reply' : 'admin_remark';
+        const d = await this.apiInq(action, { id: this.rmkForm.id, note });
+        if (!d.ok) {
+          this.rmkErr = d.message || 'Could not save remark.';
+          return;
+        }
+        const row = this.rows.find(r => r.id === this.rmkForm.id);
+        if (row && d.inquiry) this.applyDetail(row, d.inquiry);
+        if (row) this.rmkForm.history = [...(row.remarks || [])];
+        this.rmkForm.note = '';
+        this.toast(this.rmkForm.role === 'Team' ? 'Team reply saved' : 'Admin remark saved');
+      } finally {
+        this.saving = false;
       }
-      this.rmkForm.note = '';
-      if (this.$root && this.$root.addToast) this.$root.addToast('Remark saved (preview only)');
     },
 
-    ensureCompany(name) {
-      const key = String(name || '').trim();
-      if (!key) return null;
-      let co = this.companies.find(c => c.company === key);
-      if (!co) {
-        const today = new Date().toLocaleDateString('en-CA');
-        co = {
-          id: 'c' + (Date.now()),
-          company: key,
-          contactType: 'Client',
-          country: '', industry: '', website: '', person: '',
-          emails: [], phone: '', services: [], notes: '', files: [], updates: [],
-          foundBy: this.currentActor, handledBy: this.currentActor,
-          addedOn: today, lastEdited: today,
-        };
-        this.companies.push(co);
-      }
-      return co;
-    },
     detailVal(v) {
       const s = String(v || '').trim();
       return s || 'Not added';
@@ -1434,14 +1646,28 @@ function newInquiryUi() {
     },
     linkedInquiryTitles(co) {
       if (!co) return [];
-      return this.rows.filter(r => r.company === co.company).map(r => r.subject);
+      return this.rows.filter(r => Number(r.company_id) === Number(co.id)).map(r => r.subject);
     },
     linkedInquiryCount(co) {
       return this.linkedInquiryTitles(co).length;
     },
-    openCompanyDetails(row) {
-      this.cdRow = this.ensureCompany(row.company);
+    async openCompanyDetails(row) {
+      const companyId = row.company_id || (row.id && !row.subject ? row.id : null);
+      if (!companyId) {
+        this.toast('Company not linked to this inquiry', 'info');
+        return;
+      }
       this.cdOpen = true;
+      this.cdRow = this.companies.find(c => Number(c.id) === Number(companyId)) || {
+        id: companyId, company: row.company || '',
+      };
+      const d = await this.apiCo('detail', { id: companyId });
+      if (d.ok && d.data) {
+        this.cdRow = this.mapCompanyDetail(d.data);
+        const i = this.companies.findIndex(c => Number(c.id) === Number(companyId));
+        if (i >= 0) this.companies[i] = { ...this.companies[i], ...this.cdRow };
+        else this.companies.push(this.cdRow);
+      }
     },
     closeCompanyDetails() {
       this.cdOpen = false;
@@ -1450,10 +1676,19 @@ function newInquiryUi() {
     editFromCompanyDetails() {
       const co = this.cdRow;
       this.closeCompanyDetails();
-      if (co) this.openCompanyEdit({ company: co.company });
+      if (co) this.openCompanyEdit(co);
     },
-    openCompanyEdit(row) {
-      const co = this.ensureCompany(row.company);
+    async openCompanyEdit(row) {
+      const companyId = row.id || row.company_id;
+      let co = this.companies.find(c => Number(c.id) === Number(companyId));
+      if (!co || !co.emails || co.emails.length === 0) {
+        const d = await this.apiCo('detail', { id: companyId });
+        if (d.ok && d.data) co = this.mapCompanyDetail(d.data);
+      }
+      if (!co) {
+        this.toast('Could not load company', 'info');
+        return;
+      }
       const emails = (co.emails && co.emails.length ? co.emails : ['']).slice(0, 4);
       this._coEmailSeq = 0;
       this.coForm = {
@@ -1469,6 +1704,7 @@ function newInquiryUi() {
         services: [...(co.services || [])],
         notes: co.notes || '',
         files: [...(co.files || [])],
+        pendingFiles: [],
         updates: [...(co.updates || [])],
       };
       this.coErr = '';
@@ -1493,89 +1729,200 @@ function newInquiryUi() {
       else this.coForm.services.push(svc);
     },
     onCoFiles(e) {
-      const names = Array.from(e.target.files || []).map(f => f.name);
-      this.coForm.files = [...this.coForm.files, ...names].slice(0, 10);
+      const files = Array.from(e.target.files || []);
+      const room = 10 - this.coForm.pendingFiles.length;
+      files.slice(0, Math.max(0, room)).forEach(f => {
+        this.coForm.pendingFiles.push(f);
+        this.coForm.files.push(f.name);
+      });
       e.target.value = '';
     },
-    saveCompanyEdit() {
+    async saveCompanyEdit() {
       this.coErr = '';
       this.coServiceOpen = false;
       const name = String(this.coForm.company || '').trim();
       if (!name) { this.coErr = 'Company name is required.'; return; }
       const emails = this.coForm.emails.map(e => String(e.value || '').trim()).filter(Boolean).slice(0, 4);
-      const co = this.companies.find(c => c.id === this.coForm.id) || this.ensureCompany(name);
-      const oldName = co.company;
-      Object.assign(co, {
-        company: name,
-        contactType: this.coForm.contactType || 'Client',
-        country: String(this.coForm.country || '').trim(),
-        industry: String(this.coForm.industry || '').trim(),
-        website: String(this.coForm.website || '').trim(),
-        person: String(this.coForm.person || '').trim(),
-        emails,
-        phone: String(this.coForm.phone || '').trim(),
-        services: [...this.coForm.services],
-        notes: String(this.coForm.notes || '').trim(),
-        files: [...this.coForm.files],
-        lastEdited: new Date().toLocaleDateString('en-CA'),
-      });
-      co.updates = [{ when: this.fmtNow(), by: this.currentActor, text: 'Record details updated.' }, ...(co.updates || [])];
-      if (oldName !== name) {
-        this.rows.forEach(r => { if (r.company === oldName) r.company = name; });
+      if (!emails.length) { this.coErr = 'At least one email is required.'; return; }
+      this.saving = true;
+      try {
+        const d = await this.apiCo('update', {
+          id: this.coForm.id,
+          company: name,
+          contactType: this.coForm.contactType || 'Client',
+          country: String(this.coForm.country || '').trim(),
+          industry: String(this.coForm.industry || '').trim(),
+          website: String(this.coForm.website || '').trim(),
+          person: String(this.coForm.person || '').trim(),
+          phone: String(this.coForm.phone || '').trim(),
+          notes: String(this.coForm.notes || '').trim(),
+          emails,
+          services: [...this.coForm.services],
+        });
+        if (!d.ok) {
+          this.coErr = d.message || 'Could not save company.';
+          return;
+        }
+        if (this.coForm.pendingFiles.length) {
+          const fd = new FormData();
+          fd.append('action', 'upload');
+          fd.append('id', String(this.coForm.id));
+          this.coForm.pendingFiles.forEach(f => fd.append('files[]', f));
+          const res = await fetch('api/companies.php', { method: 'POST', headers: spHeaders(false), body: fd });
+          const up = await res.json().catch(() => ({ ok: false }));
+          if (!up.ok) this.toast(up.message || 'Company saved, but file upload failed', 'info');
+        }
+        const mapped = this.mapCompanyDetail(d.company || d.data || {});
+        const i = this.companies.findIndex(c => Number(c.id) === Number(this.coForm.id));
+        if (i >= 0) this.companies[i] = { ...this.companies[i], ...mapped };
+        this.rows.forEach(r => {
+          if (Number(r.company_id) === Number(this.coForm.id)) r.company = mapped.company;
+        });
+        this.closeCompanyEdit();
+        this.toast('Company updated');
+      } finally {
+        this.saving = false;
       }
-      this.closeCompanyEdit();
-      if (this.$root && this.$root.addToast) this.$root.addToast('Company updated (preview only)');
     },
 
-    openAddInquiry() {
+    lead: {},
+    leadError: '',
+    shortSubject(value) {
+      const words = value.trim().split(/\s+/);
+      return words.slice(0, 6).join(' ') + (words.length > 6 ? '…' : '');
+    },
+    async createLead() {
+      if (this.saving) return;
+      this.leadError = '';
+      if (!this.lead.company.trim() || !this.lead.primary.trim()) {
+        this.leadError = 'Enter a company name and primary email.';
+        return;
+      }
+      this.saving = true;
+      try {
+        const result = await this.apiCo('create', {
+          company: this.lead.company.trim(), website: this.lead.website.trim(),
+          contactType: 'Client', emails: [this.lead.primary.trim(), this.lead.secondary.trim()].filter(Boolean),
+        });
+        if (!result.ok) {
+          this.leadError = result.message || 'Could not create lead.';
+          return;
+        }
+        this.companies.unshift(this.mapCompanyList(result.company));
+        await this.$nextTick();
+        this.addForm.company_id = String(result.id);
+        this.addErr = '';
+        this.toast('Lead added');
+      } catch {
+        this.leadError = 'Check Add Lead before retrying. The save could not be confirmed.';
+      } finally {
+        this.saving = false;
+      }
+    },
+    cleanRequirement(html) {
+      return window.cleanPortalRequirement(html);
+    },
+    async openAddInquiry() {
+      this.lead = {company:'', website:'', primary:'', secondary:''};
+      this.leadError = '';
+      this.$refs.inquiryEditor.innerHTML = '';
+      this.$refs.inquiryFiles.value = '';
       this.addForm = {
-        received: new Date().toLocaleDateString('en-CA'),
-        company: '', subject: '', requirement: '', assign_to: [], due_date: '', result: 'Open',
+
+        company_id: '',
+        subject: '',
+        requirement: '',
+        assign_to: [this.assignPeople.find(p => p.isMe)?.name || this.currentUser].filter(Boolean),
+        result: 'Open',
+        client_request_id: clientRequestId(),
       };
       this.addErr = '';
       this.addOpen = true;
+      // Refresh company list so the dropdown has current Sales Team names.
+      try {
+        const cos = await this.apiCo('list', {});
+        if (cos.ok) {
+          this.companies = (cos.data || []).map(c => this.mapCompanyList(c));
+        } else if (!this.companies.length) {
+          this.addErr = cos.message || 'Could not load companies.';
+        }
+      } catch (_) {
+        if (!this.companies.length) this.addErr = 'Could not load companies.';
+      }
     },
     closeAddInquiry() { this.addOpen = false; this.addErr = ''; },
-    saveAddInquiry() {
+    async saveAddInquiry() {
+      if (this.saving) return;
       this.addErr = '';
-      if (!String(this.addForm.company || '').trim() || !String(this.addForm.subject || '').trim()) {
-        this.addErr = 'Company and Email Subject are required.';
+      if (this.addForm.company_id === 'new') {
+        await this.createLead();
+        if (this.addForm.company_id === 'new') return;
+      }
+      const companyId = Number(this.addForm.company_id);
+      if (!companyId) {
+        this.addErr = 'Select a company from the Sales Team register.';
+        return;
+      }
+      if (!String(this.addForm.subject || '').trim()) {
+        this.addErr = 'Email Subject is required.';
+        return;
+      }
+      if (!this.$refs.inquiryEditor.innerText.trim()) {
+        this.addErr = 'Client email / requirement is required.';
         return;
       }
       const assignees = [...(this.addForm.assign_to || [])];
-      const dueDate = String(this.addForm.due_date || '').trim();
-      if (assignees.length && !dueDate) {
-        this.addErr = 'Due Date is required when assigning team members.';
+      if (!assignees.length) {
+        this.addErr = 'Select at least one assignee.';
         return;
       }
-      const nextId = Math.max(0, ...this.rows.map(r => r.id)) + 1;
-      const received = this.addForm.received || new Date().toLocaleDateString('en-CA');
-      let assignNote = 'Inquiry created.';
-      if (assignees.length) {
-        assignNote = 'Assigned to ' + assignees.join(', ')
-          + (dueDate ? (' · Due ' + this.fmtDate(dueDate)) : '') + '.';
+      const files = [...this.$refs.inquiryFiles.files];
+      if (files.length > 10 || files.some(file => file.size > 10485760)) {
+        this.addErr = 'Choose up to 10 files of 10 MB each.';
+        return;
       }
-      const companyName = String(this.addForm.company).trim();
-      this.ensureCompany(companyName);
-      this.rows.unshift({
-        id: nextId,
-        received,
-        company: companyName,
-        subject: String(this.addForm.subject).trim(),
-        requirement: String(this.addForm.requirement || '').trim(),
-        requirementHtml: '',
-        files: [],
-        last_update: received,
-        updates: [{ when: this.fmtNow(), by: this.currentActor, text: assignNote }],
-        result: 'Open',
-        remarks: [],
-        created_by: this.currentActor,
-        initial_assignees: [...assignees],
-        assign_to: assignees,
-        due_date: dueDate,
-      });
-      this.closeAddInquiry();
-      if (this.$root && this.$root.addToast) this.$root.addToast('Inquiry added (preview only — not saved to server)');
+      const requirement = '<div>' + this.cleanRequirement(this.$refs.inquiryEditor.innerHTML) + '</div>';
+      if (new TextEncoder().encode(requirement).length > 65000) {
+        this.addErr = 'Please shorten the requirement.';
+        return;
+      }
+      this.saving = true;
+      try {
+        const d = await this.apiInq('create', {
+          company_id: companyId,
+          subject: String(this.addForm.subject).trim(),
+          requirement,
+          assign_to: assignees,
+          client_request_id: this.addForm.client_request_id || clientRequestId(),
+        });
+        if (!d.ok) {
+          this.addErr = d.message || 'Could not save inquiry.';
+          return;
+        }
+        for (const file of files) {
+          const data = new FormData();
+          data.append('action', 'upload');
+          data.append('id', String(d.id));
+          data.append('files[]', file);
+          const response = await fetch('api/sales-inquiries.php', {method:'POST', headers:spHeaders(false), body:data});
+          const upload = await response.json();
+          if (!upload.ok) {
+            this.addErr = 'Inquiry saved. ' + (upload.message || 'Attachment failed.') + ' Correct the file selection and retry.';
+            await this.reload();
+            return;
+          }
+          const remaining = new DataTransfer();
+          for (const pending of files.slice(files.indexOf(file) + 1)) remaining.items.add(pending);
+          this.$refs.inquiryFiles.files = remaining.files;
+        }
+        await this.reload();
+        this.closeAddInquiry();
+        this.toast('Inquiry added');
+      } catch {
+        this.addErr = 'Save could not be confirmed. Check the register before retrying.';
+      } finally {
+        this.saving = false;
+      }
     },
   };
 }

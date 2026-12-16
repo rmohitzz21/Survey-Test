@@ -55,7 +55,8 @@ final class InquiryRepository
 
     public function inquiryTypeOf(string $id): string
     {
-        $stmt = $this->pdo->prepare('SELECT inquiry_type FROM inquiries WHERE id=?');
+        $source = workflow_inquiry_source($this->pdo);
+        $stmt = $this->pdo->prepare("SELECT inquiry_type FROM $source WHERE id=?");
         $stmt->execute([$id]);
         $v = $stmt->fetchColumn();
         return $v === false ? '' : (string)$v;
@@ -84,6 +85,36 @@ final class InquiryRepository
         $ck = $this->pdo->prepare('SELECT COUNT(*) FROM inquiries WHERE LOWER(TRIM(client))=LOWER(TRIM(?))');
         $ck->execute([$client]);
         return (int)$ck->fetchColumn() > 0;
+    }
+
+    public function findIdBySourceSalesInquiry(int $salesInquiryId): ?string
+    {
+        if ($salesInquiryId < 1) {
+            return null;
+        }
+        try {
+            $st = $this->pdo->prepare(
+                'SELECT id FROM inquiries WHERE source_sales_inquiry_id = ? LIMIT 1'
+            );
+            $st->execute([$salesInquiryId]);
+            $id = $st->fetchColumn();
+            return $id === false || $id === null || $id === '' ? null : (string)$id;
+        } catch (PDOException $e) {
+            if (stripos($e->getMessage(), 'Unknown column') !== false) {
+                return null;
+            }
+            throw $e;
+        }
+    }
+
+    public function isDuplicateSourceSales(PDOException $e): bool
+    {
+        $msg = $e->getMessage();
+        return $e->getCode() === '23000'
+            && (
+                stripos($msg, 'uq_inquiries_source_sales') !== false
+                || stripos($msg, 'source_sales_inquiry_id') !== false
+            );
     }
 
     public function ensureProjectCategoriesTable(): void
@@ -118,38 +149,75 @@ final class InquiryRepository
     public function insertInquiry(array $fields): string
     {
         $id = null;
+        $sourceSalesId = isset($fields['source_sales_inquiry_id']) && (int)$fields['source_sales_inquiry_id'] > 0
+            ? (int)$fields['source_sales_inquiry_id']
+            : null;
         for ($try = 0; $try < 3; $try++) {
             try {
                 $id = $this->nextId();
                 try {
-                    $ins = $this->pdo->prepare("INSERT INTO inquiries
-                        (id,date,inquiry_type,project_category,client,designation,company,country,is_new,client_type,requirement,created_by,current_owner,due_date,due_time,slot_date,slot_start,stage,outcome,project_status,proposal_value,email,secondary_email,phone,website,email_subject)
-                        VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,NULL,NULL,'Inquiry Received','In Progress',?,?,?,?,?,?,?)");
-                    $ins->execute([
-                        $id,
-                        $fields['date'],
-                        $fields['inquiry_type'],
-                        $fields['project_category'],
-                        $fields['client'],
-                        $fields['designation'],
-                        $fields['company'],
-                        $fields['country'],
-                        $fields['is_new'],
-                        $fields['client_type'],
-                        $fields['requirement'],
-                        $fields['created_by'],
-                        $fields['current_owner'],
-                        $fields['due_date'],
-                        $fields['due_time'],
-                        $fields['project_status'] ?? 'Active',
-                        $fields['proposal_value'],
-                        $fields['email'],
-                        $fields['secondary_email'],
-                        $fields['phone'],
-                        $fields['website'],
-                        $fields['email_subject'],
-                    ]);
+                    if ($sourceSalesId !== null) {
+                        $ins = $this->pdo->prepare("INSERT INTO inquiries
+                            (id,source_sales_inquiry_id,date,inquiry_type,project_category,client,designation,company,country,is_new,client_type,requirement,created_by,current_owner,due_date,due_time,slot_date,slot_start,stage,outcome,project_status,proposal_value,email,secondary_email,phone,website,email_subject)
+                            VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,NULL,NULL,'Inquiry Received','In Progress',?,?,?,?,?,?,?)");
+                        $ins->execute([
+                            $id,
+                            $sourceSalesId,
+                            $fields['date'],
+                            $fields['inquiry_type'],
+                            $fields['project_category'],
+                            $fields['client'],
+                            $fields['designation'],
+                            $fields['company'],
+                            $fields['country'],
+                            $fields['is_new'],
+                            $fields['client_type'],
+                            $fields['requirement'],
+                            $fields['created_by'],
+                            $fields['current_owner'],
+                            $fields['due_date'],
+                            $fields['due_time'],
+                            $fields['project_status'] ?? 'Active',
+                            $fields['proposal_value'],
+                            $fields['email'],
+                            $fields['secondary_email'],
+                            $fields['phone'],
+                            $fields['website'],
+                            $fields['email_subject'],
+                        ]);
+                    } else {
+                        $ins = $this->pdo->prepare("INSERT INTO inquiries
+                            (id,date,inquiry_type,project_category,client,designation,company,country,is_new,client_type,requirement,created_by,current_owner,due_date,due_time,slot_date,slot_start,stage,outcome,project_status,proposal_value,email,secondary_email,phone,website,email_subject)
+                            VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,NULL,NULL,'Inquiry Received','In Progress',?,?,?,?,?,?,?)");
+                        $ins->execute([
+                            $id,
+                            $fields['date'],
+                            $fields['inquiry_type'],
+                            $fields['project_category'],
+                            $fields['client'],
+                            $fields['designation'],
+                            $fields['company'],
+                            $fields['country'],
+                            $fields['is_new'],
+                            $fields['client_type'],
+                            $fields['requirement'],
+                            $fields['created_by'],
+                            $fields['current_owner'],
+                            $fields['due_date'],
+                            $fields['due_time'],
+                            $fields['project_status'] ?? 'Active',
+                            $fields['proposal_value'],
+                            $fields['email'],
+                            $fields['secondary_email'],
+                            $fields['phone'],
+                            $fields['website'],
+                            $fields['email_subject'],
+                        ]);
+                    }
                 } catch (PDOException $e) {
+                    if ($this->isDuplicateSourceSales($e)) {
+                        throw $e;
+                    }
                     if (stripos($e->getMessage(), 'Unknown column') === false) {
                         throw $e;
                     }
@@ -181,6 +249,9 @@ final class InquiryRepository
                 }
                 break;
             } catch (PDOException $e) {
+                if ($this->isDuplicateSourceSales($e)) {
+                    throw $e;
+                }
                 if ($e->getCode() !== '23000' || $try === 2) {
                     throw $e;
                 }
@@ -220,7 +291,8 @@ final class InquiryRepository
     /** Fresh row + steps shape matching the legacy create response. */
     public function loadCreatedPayload(string $id): array
     {
-        $stmt = $this->pdo->prepare('SELECT * FROM inquiries WHERE id=?');
+        $source = workflow_inquiry_source($this->pdo);
+        $stmt = $this->pdo->prepare("SELECT * FROM $source WHERE id=?");
         $stmt->execute([$id]);
         $inqRow = $stmt->fetch(PDO::FETCH_ASSOC);
         if (!$inqRow) {
@@ -252,6 +324,81 @@ final class InquiryRepository
     public function openStepNames(string $inquiryId): array
     {
         return open_step_names($this->pdo, $inquiryId);
+    }
+
+    /** Persist optional project_subcategory (safe no-op if column not migrated). */
+    public function saveProjectSubcategory(string $id, ?string $subcategory): void
+    {
+        try {
+            $this->pdo->prepare('UPDATE inquiries SET project_subcategory=? WHERE id=?')
+                ->execute([$subcategory, $id]);
+        } catch (PDOException $e) {
+            if (stripos($e->getMessage(), 'Unknown column') === false) {
+                throw $e;
+            }
+        }
+    }
+
+    /**
+     * Update editable Launch Project profile fields (no first-task / assignee changes).
+     *
+     * @param array{
+     *   project_category?:?string,client:string,designation:string,company:string,country:string,
+     *   is_new:int,client_type:string,requirement:string,proposal_value:string,email:string,
+     *   secondary_email:string,phone:string,website:string,email_subject:string
+     * } $fields
+     */
+    public function updateProfile(string $id, array $fields): void
+    {
+        try {
+            $this->pdo->prepare(
+                'UPDATE inquiries SET project_category=?, client=?, designation=?, company=?, country=?, is_new=?, client_type=?, requirement=?, proposal_value=?, email=?, secondary_email=?, phone=?, website=?, email_subject=? WHERE id=?'
+            )->execute([
+                $fields['project_category'] ?? null,
+                $fields['client'],
+                $fields['designation'],
+                $fields['company'],
+                $fields['country'],
+                $fields['is_new'],
+                $fields['client_type'],
+                $fields['requirement'],
+                $fields['proposal_value'],
+                $fields['email'],
+                $fields['secondary_email'],
+                $fields['phone'],
+                $fields['website'],
+                $fields['email_subject'],
+                $id,
+            ]);
+        } catch (PDOException $e) {
+            if (stripos($e->getMessage(), 'Unknown column') === false) {
+                throw $e;
+            }
+            $this->pdo->prepare(
+                'UPDATE inquiries SET client=?, designation=?, company=?, country=?, is_new=?, client_type=?, requirement=?, proposal_value=?, email=?, secondary_email=?, phone=?, website=?, email_subject=? WHERE id=?'
+            )->execute([
+                $fields['client'],
+                $fields['designation'],
+                $fields['company'],
+                $fields['country'],
+                $fields['is_new'],
+                $fields['client_type'],
+                $fields['requirement'],
+                $fields['proposal_value'],
+                $fields['email'],
+                $fields['secondary_email'],
+                $fields['phone'],
+                $fields['website'],
+                $fields['email_subject'],
+                $id,
+            ]);
+        }
+    }
+
+    public function saveProjectDates(string $id, ?string $launch, ?string $end): void
+    {
+        $this->pdo->prepare('UPDATE inquiries SET project_launch_date=?, project_end_date=? WHERE id=?')
+            ->execute([$launch, $end, $id]);
     }
 
     public function updateStage(string $id, array $b, bool $isClosed): void
@@ -424,7 +571,7 @@ final class InquiryRepository
 
     public function stepDueAuthRow(int $stepId): ?array
     {
-        $chk = $this->pdo->prepare('SELECT s.assigned_by, i.created_by FROM inquiry_steps s JOIN inquiries i ON i.id=s.inquiry_id WHERE s.id=?');
+        $chk = $this->pdo->prepare('SELECT s.inquiry_id, s.assigned_by, i.created_by FROM inquiry_steps s JOIN inquiries i ON i.id=s.inquiry_id WHERE s.id=?');
         $chk->execute([$stepId]);
         $row = $chk->fetch(PDO::FETCH_ASSOC);
         return $row ?: null;
@@ -432,7 +579,8 @@ final class InquiryRepository
 
     public function inquiryTypeForStep(int $stepId): string
     {
-        $typeChk = $this->pdo->prepare('SELECT i.inquiry_type FROM inquiry_steps s JOIN inquiries i ON i.id=s.inquiry_id WHERE s.id=?');
+        $source = workflow_inquiry_source($this->pdo);
+        $typeChk = $this->pdo->prepare("SELECT i.inquiry_type FROM inquiry_steps s JOIN $source i ON i.id=s.inquiry_id WHERE s.id=?");
         $typeChk->execute([$stepId]);
         $v = $typeChk->fetchColumn();
         return $v === false ? '' : (string)$v;

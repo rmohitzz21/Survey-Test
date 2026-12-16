@@ -109,7 +109,6 @@ try {
     if ($offset === 0) {
         $duplicate = $pdo->prepare('SELECT storage_key FROM drive_items WHERE owner_id=? AND parent_id=? AND name=?');
         $duplicate->execute([$owner,$parent,$name]);
-        $pdo->commit();
         $existing = $duplicate->fetch();
         if ($existing && $existing['storage_key'] !== $key) driveError('This name already exists in the folder.',409);
         foreach (glob($directory . '*.part') ?: [] as $old) {

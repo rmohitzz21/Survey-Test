@@ -22,6 +22,8 @@ $error = '';
 $appliedNow = [];
 $migrator = new VersionedMigrator($pdo, SP_ROOT . '/database/migrations');
 $schemaMissing = [];
+$attachmentVersion = '20261216_004_announcement_attachments';
+$attendanceVersion = '20261216_003_attendance';
 $driveVersions = ['20261216_001_drive', '20261216_002_drive_shares'];
 
 try {
@@ -48,9 +50,11 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && $error === '') {
             if ($pending === []) {
                 $ran = true;
             } else {
-                if (($_POST['scope'] ?? '') === 'drive') {
+                $scope = $_POST['scope'] ?? 'all';
+                if (in_array($scope, ['drive', 'attendance', 'attachments'], true)) {
+                    $versions = match ($scope) { 'attachments' => [$attachmentVersion], 'attendance' => [$attendanceVersion], default => $driveVersions };
                     foreach ($pending as $item) {
-                        if (in_array($item['version'], $driveVersions, true)) {
+                        if (in_array($item['version'], $versions, true)) {
                             $appliedNow[] = $migrator->applyOne($item['version'], $item['file']);
                         }
                     }
@@ -196,6 +200,12 @@ function h($v): string
           <input type="hidden" name="csrf" value="<?= h($csrf) ?>">
           <label>Type MIGRATE to confirm</label>
           <input type="text" name="confirm" placeholder="MIGRATE" autocomplete="off" required>
+          <?php if (in_array($attachmentVersion, array_column($pending, 'version'), true)): ?>
+            <button class="btn btn-go" type="submit" name="scope" value="attachments">Run announcement attachments migration only</button>
+          <?php endif; ?>
+          <?php if (in_array($attendanceVersion, array_column($pending, 'version'), true)): ?>
+            <button class="btn btn-go" type="submit" name="scope" value="attendance">Run attendance migration only</button>
+          <?php endif; ?>
           <?php if (array_intersect($driveVersions, array_column($pending, 'version'))): ?>
             <button class="btn btn-go" type="submit" name="scope" value="drive">Run Drive migrations only</button>
           <?php endif; ?>

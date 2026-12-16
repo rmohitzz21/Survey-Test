@@ -11,11 +11,13 @@ use PDO;
 
 final class AnnouncementService
 {
+    private AnnouncementFiles $files;
     private AnnouncementPolicy $policy;
     private AnnouncementRepository $repo;
 
     public function __construct(PDO $pdo, ?AnnouncementPolicy $policy = null, ?AnnouncementRepository $repo = null)
     {
+        $this->files = new AnnouncementFiles($pdo);
         $this->policy = $policy ?? new AnnouncementPolicy();
         $this->repo   = $repo ?? new AnnouncementRepository($pdo);
     }
@@ -43,8 +45,11 @@ final class AnnouncementService
                 default:
                     return ServiceResult::fail('Unknown action', 400);
             }
+        } catch (\InvalidArgumentException $e) {
+            return ServiceResult::fail($e->getMessage(), 400);
         } catch (Exception $e) {
-            return ServiceResult::fail('Server error: ' . $e->getMessage(), 500);
+            error_log($e->getMessage());
+            return ServiceResult::fail('Announcement action failed. Check attachment storage and database migrations.', 500);
         }
     }
 
@@ -54,7 +59,7 @@ final class AnnouncementService
             return ServiceResult::fail('Unauthorised.', 401);
         }
         $this->repo->ensureSchema();
-        return ServiceResult::success($this->repo->listAll());
+        return ServiceResult::success($this->files->populate($this->repo->listAll()));
     }
 
     /** @param array<string,mixed> $body */
@@ -68,7 +73,8 @@ final class AnnouncementService
             return ServiceResult::fail('Announcement cannot be empty.', 400);
         }
         $this->repo->ensureSchema();
-        $id = $this->repo->insert((string)$user['name'], mb_substr($text, 0, 5000));
+        $id = $this->files->save(0, $_FILES['files'] ?? [], [],
+            fn() => $this->repo->insert((string)$user['name'], mb_substr($text, 0, 5000)));
         return ServiceResult::successFlat(['id' => $id]);
     }
 
@@ -87,8 +93,12 @@ final class AnnouncementService
             return ServiceResult::fail('Announcement cannot be empty.', 400);
         }
         $this->repo->ensureSchema();
-        $count = $this->repo->updateBody($id, mb_substr($text, 0, 5000));
-        if ($count === 0 && !$this->repo->exists($id)) {
+        $saved = $this->files->save($id, $_FILES['files'] ?? [], (array)($body['remove'] ?? []),
+            function () use ($id, $text) {
+                $this->repo->updateBody($id, mb_substr($text, 0, 5000));
+                return $id;
+            });
+        if (!$saved) {
             return ServiceResult::fail('Announcement not found.', 404);
         }
         return ServiceResult::success();
@@ -103,7 +113,7 @@ final class AnnouncementService
             return ServiceResult::fail('Invalid announcement.', 400);
         }
         $this->repo->ensureSchema();
-        if ($this->repo->delete($id) === 0) {
+        if (!$this->files->save($id, [], [], fn() => $this->repo->delete($id), true)) {
             return ServiceResult::fail('Announcement not found.', 404);
         }
         return ServiceResult::success();
