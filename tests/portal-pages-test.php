@@ -49,7 +49,7 @@ foreach (array_keys($pages) as $key) {
 // The Data placeholder specifically.
 ok(array_key_last($pages) === 'data', 'Data sits last, after Announcements');
 $dataView = file_get_contents($root . '/views/data.php');
-ok(str_contains($dataView, 'Coming soon'), 'Data view says Coming soon');
+ok(str_contains($dataView, 'portalDrive()') && str_contains($dataView, 'Upload files'), 'Data view includes file storage');
 ok(str_contains($nav, "\$navBtn('data', 'Data', 'database')"), 'Data nav button wired');
 ok(str_contains(file_get_contents($root . '/includes/portal/icons.php'), 'id="icon-database"'),
    'database icon sprite exists');
