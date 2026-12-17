@@ -52,13 +52,6 @@
     </div>
   </div>
 
-  <?php if (sp_is_read_only()): ?>
-  <!-- System read-only banner -->
-  <div style="background:#FFFAEB;border-bottom:1px solid #FEDF89;color:#B54708;font-size:12px;font-weight:700;padding:7px 16px;text-align:center">
-    Read-only mode — viewing is on, but changes are disabled right now.
-  </div>
-  <?php endif; ?>
-
   <!-- Content -->
   <div class="sp-scroll sp-main-scroll flex-1 overflow-y-auto overflow-x-hidden"
        :class="view==='messages' ? 'sp-main-scroll--messages p-0' : 'p-3 sm:p-6'">
