@@ -69,26 +69,36 @@ final class AttendanceService
             $active = !$closed && $now - $seen <= self::GAP;
             $finish = $closed ? strtotime($session['punched_out']) : ($active ? $now : $seen);
             $cursor = max($first,$start);
-            if ($finish < $cursor || ($finish === $cursor && $start < $cursor)) continue;
+            if ($finish < $cursor || (!$closed && $finish === $cursor && $start < $cursor)) continue;
             do {
                 if ($cursor >= $until) break;
                 $date = date('Y-m-d',$cursor);
-                $end = min($finish,strtotime('tomorrow',$cursor));
-                $days[$date] ??= ['date'=>$date,'seconds'=>0,'sessions'=>[],'through'=>$cursor];
+                $midnight = strtotime('tomorrow',$cursor);
+                $end = min($finish,$midnight);
+                // A punch out at exactly midnight belongs to the following date.
+                $continues = $end < $finish || ($closed && $finish === $midnight);
+                $days[$date] ??= ['date'=>$date,'seconds'=>0,'logins'=>0,'logouts'=>0,'sessions'=>[],'through'=>$cursor];
                 $day = &$days[$date];
+                if ($cursor === $start) $day['logins']++;
+                if ($closed && !$continues) $day['logouts']++;
                 $seconds = max(0,$end-max($cursor,$day['through']));
                 $day['through'] = max($day['through'],$end);
                 $day['seconds'] += $seconds;
                 $total += $seconds;
                 $day['sessions'][] = [
                     'in'=>date('H:i:s',$cursor),
-                    'out'=>$end < $finish ? '24:00:00' : ($active ? null : date('H:i:s',$end)),
-                    'status'=>$end < $finish ? 'Continued' : ($closed ? 'Signed out' : ($active ? 'Signed in' : 'Last seen')),
+                    'carried'=>$cursor !== $start,
+                    'out'=>$continues ? '24:00:00' : ($active ? null : date('H:i:s',$end)),
+                    'status'=>$continues ? 'Continued' : ($closed ? 'Signed out' : ($active ? 'Signed in' : 'Last seen')),
                     'duration'=>$end-$cursor,
                 ];
                 unset($day);
                 $cursor = $end;
-            } while ($cursor < $finish);
+            } while ($continues);
+        }
+        // Compute overlapping hours chronologically before reversing for display.
+        foreach ($days as $date => $day) {
+            $days[$date]['sessions'] = array_reverse($day['sessions']);
         }
         return ['days'=>array_values(array_reverse($days)), 'seconds'=>$total];
     }
