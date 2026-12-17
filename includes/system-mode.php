@@ -76,6 +76,50 @@ function sp_system_mode_audit(string $mode, string $by, string $note): void {
 }
 
 /**
+ * Who may operate system mode. Set SP_SYSTEM_OWNER in .env to one email (or a
+ * comma-separated list) to lock the control to specific accounts, so other
+ * admins cannot use it. Left unset, it falls back to any Master Admin, so the
+ * feature still works before you lock it down. .env is gitignored, so the owner
+ * email never enters version control.
+ *
+ * @return string[] lowercased owner emails; empty means "not configured".
+ */
+function sp_system_owners(): array {
+    require_once __DIR__ . '/env.php';
+    sp_load_env();
+    $raw = (string) (sp_env('SP_SYSTEM_OWNER') ?? '');
+    $out = [];
+    foreach (explode(',', $raw) as $e) {
+        $e = strtolower(trim($e));
+        if ($e !== '') $out[] = $e;
+    }
+    return $out;
+}
+
+/** True when the signed-in user may operate system mode. */
+function sp_is_owner(): bool {
+    if (empty($_SESSION['user'])) return false;
+    $owners = sp_system_owners();
+    if ($owners === []) {
+        return function_exists('is_master_admin') && is_master_admin(); // not locked down yet
+    }
+    $email = strtolower(trim((string) ($_SESSION['user']['email'] ?? '')));
+    return $email !== '' && in_array($email, $owners, true);
+}
+
+/** Gate the control page to the system owner. 403 page for anyone else. */
+function require_system_owner(string $loginRedirect = 'login.php'): void {
+    sp_session_start();
+    if (empty($_SESSION['user'])) {
+        header('Location: ' . $loginRedirect . '?next=' . urlencode($_SERVER['REQUEST_URI'] ?? ''));
+        exit;
+    }
+    if (!sp_is_owner()) {
+        sp_utility_forbidden('System owner', str_starts_with($loginRedirect, '../') ? '../index.php' : 'index.php');
+    }
+}
+
+/**
  * Block a mutating JSON request when writes are frozen. Called from
  * require_csrf(), so every API write, portal form POST and utility script routes
  * through it. The control page defines SP_MODE_CONTROL to exempt its own toggle

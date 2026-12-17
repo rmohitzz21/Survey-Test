@@ -10,7 +10,7 @@ require_once dirname(__DIR__, 2) . '/app/Bootstrap/paths.php';
  */
 define('SP_MODE_CONTROL', true); // exempt this page's own toggle from the write-freeze guard
 require_once SP_ROOT . '/includes/auth.php';
-require_utility_master_admin('../login.php');
+require_system_owner('../login.php'); // owner-only (SP_SYSTEM_OWNER), not every admin
 
 function h($v): string { return htmlspecialchars((string) $v, ENT_QUOTES, 'UTF-8'); }
 
