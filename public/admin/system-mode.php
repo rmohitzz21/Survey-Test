@@ -11,6 +11,7 @@ require_once dirname(__DIR__, 2) . '/app/Bootstrap/paths.php';
 define('SP_MODE_CONTROL', true); // exempt this page's own toggle from the write-freeze guard
 require_once SP_ROOT . '/includes/auth.php';
 require_system_owner('../login.php'); // owner-only (SP_SYSTEM_OWNER), not every admin
+require_once SP_ROOT . '/includes/db.php';  // $pdo, to re-verify the owner's password on apply
 
 function h($v): string { return htmlspecialchars((string) $v, ENT_QUOTES, 'UTF-8'); }
 
@@ -22,8 +23,12 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
     require_csrf();
     $mode = (string) ($_POST['mode'] ?? '');
     $note = trim((string) ($_POST['note'] ?? ''));
+    $pass = (string) ($_POST['password'] ?? '');
     if (!in_array($mode, SP_SYSTEM_MODES, true)) {
         $err = 'Pick a valid mode.';
+    } elseif (!sp_owner_password_ok($pdo, (int) ($user['id'] ?? 0), $pass)) {
+        // Re-auth: a left-open or borrowed session cannot flip the mode without the password.
+        $err = 'Enter your account password to confirm this change.';
     } elseif (sp_system_mode_set($mode, $by, $note)) {
         header('Location: system-mode.php?msg=' . rawurlencode('System is now: ' . $mode));
         exit;
@@ -95,6 +100,9 @@ $labels = [
       </label>
     <?php endforeach; ?>
     <textarea name="note" rows="2" placeholder="Optional note shown on the maintenance page / kept in the log"><?= h($cur['note'] ?? '') ?></textarea>
+    <input type="password" name="password" autocomplete="current-password" required
+           placeholder="Confirm your account password"
+           style="width:100%;box-sizing:border-box;border:1px solid #E4E7EC;border-radius:8px;padding:9px;font:inherit;margin-top:10px">
     <button type="submit">Apply</button>
   </form>
 

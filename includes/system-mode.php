@@ -107,6 +107,22 @@ function sp_is_owner(): bool {
     return $email !== '' && in_array($email, $owners, true);
 }
 
+/**
+ * Verify a password against one account's stored hash, for re-auth on apply.
+ * Empty password, unknown account or any DB error all return false (fail closed).
+ */
+function sp_owner_password_ok(PDO $pdo, int $accountId, string $password): bool {
+    if ($password === '' || $accountId <= 0) return false;
+    try {
+        $stmt = $pdo->prepare('SELECT password_hash FROM accounts WHERE id = ?');
+        $stmt->execute([$accountId]);
+        $hash = (string) ($stmt->fetchColumn() ?: '');
+    } catch (Throwable $e) {
+        return false;
+    }
+    return $hash !== '' && password_verify($password, $hash);
+}
+
 /** Gate the control page to the system owner. 403 page for anyone else. */
 function require_system_owner(string $loginRedirect = 'login.php'): void {
     sp_session_start();
