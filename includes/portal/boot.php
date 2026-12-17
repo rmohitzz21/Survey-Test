@@ -13,6 +13,12 @@ require_once __DIR__ . '/pages.php';
 sp_session_start();
 require_auth('login.php');
 
+// Maintenance mode: show the offline page to everyone but Master Admin, who
+// keeps access to operate and to switch the mode back to live.
+if (sp_is_maintenance() && !is_master_admin()) {
+    sp_render_maintenance_page();
+}
+
 if (!isset($spPage) || !is_string($spPage) || $spPage === '') {
     http_response_code(500);
     exit('Portal page not configured.');

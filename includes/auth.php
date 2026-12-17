@@ -1,4 +1,6 @@
 <?php
+require_once __DIR__ . '/system-mode.php'; // read-only / maintenance flag + write-freeze guard
+
 /**
  * True when the browser reached us over TLS.
  *
@@ -65,6 +67,11 @@ function require_auth_json(): void {
     sp_session_start();
     if (empty($_SESSION['user'])) {
         json_response(['ok' => false, 'message' => 'Session expired. Please refresh the page.', 'expired' => true], 401);
+    }
+    // Maintenance takes the whole API offline for everyone but Master Admin, who
+    // still needs it to work and to turn the mode back off.
+    if (sp_is_maintenance() && !is_master_admin()) {
+        json_response(['ok' => false, 'message' => 'The system is in maintenance mode. Please try again shortly.', 'system_mode' => 'maintenance'], 503);
     }
 }
 
@@ -169,6 +176,9 @@ function csrf_token_refresh(): string {
 function require_csrf(?array $body = null): void {
     $method = strtoupper($_SERVER['REQUEST_METHOD'] ?? 'GET');
     if (!in_array($method, ['POST', 'PUT', 'PATCH', 'DELETE'], true)) return;
+
+    // Read-only / maintenance: block every write here, the one gate they all pass.
+    sp_guard_write_frozen();
 
     $sent = $_SERVER['HTTP_X_CSRF_TOKEN']
         ?? $_POST['csrf']

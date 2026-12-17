@@ -499,6 +499,7 @@ $bootRecent = array_map(static function ($r) {
       <?php if (is_master_admin()): ?>
         <a href="../update-live-db.php">Full database update</a>
         <a href="../migrate-versioned.php">Versioned migrations</a>
+        <a href="system-mode.php">System mode (read-only / maintenance)</a>
       <?php endif; ?>
       <a href="../api/logout.php">Sign out</a>
     </div>
