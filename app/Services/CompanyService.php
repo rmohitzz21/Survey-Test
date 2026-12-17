@@ -119,6 +119,15 @@ final class CompanyService
             return ServiceResult::fail('Unauthorised.', 401);
         }
         $body['outreach_result'] ??= $body['result'] ?? 'Email sent';
+        $website = is_string($body['website'] ?? null) ? trim($body['website']) : '';
+        if ($website === '') {
+            return ServiceResult::fail('Website URL is required.', 400);
+        }
+        $url = preg_match('~^https?://~i', $website) ? $website : 'https://' . $website;
+        if (mb_strlen($website) > 255 || !filter_var($url, FILTER_VALIDATE_URL)
+            || !str_contains((string)parse_url($url, PHP_URL_HOST), '.') || parse_url($url, PHP_URL_USER) !== null) {
+            return ServiceResult::fail('Enter a valid website URL, such as company.com.', 400);
+        }
         $parsed = $this->parseProfile($body, true);
         if ($parsed instanceof ServiceResult) {
             return $parsed;

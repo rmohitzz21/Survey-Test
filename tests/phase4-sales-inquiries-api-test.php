@@ -62,6 +62,7 @@ $marker = 'p4-' . bin2hex(random_bytes(3));
 // Seed a company owned by member
 $cr = $coCtl->action($member, 'create', [
     'company' => "P4 Co $marker",
+    'website' => 'p4.example',
     'contactType' => 'Client',
     'country' => 'India',
     'emails' => ["p4.$marker@example.invalid"],
@@ -308,6 +309,7 @@ $csrf = $j['csrf'] ?? '';
 [$c, $j] = p4http($memJar, "$BASE/api/companies.php", [
     'action' => 'create',
     'company' => "HTTP P4 Co $marker",
+    'website' => 'p4.example',
     'emails' => ["httpp4.$marker@example.invalid"],
     'services' => ['Market Research'],
 ], $csrf);

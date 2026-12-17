@@ -5,7 +5,7 @@
  *
  *   $results = sp_run_schema_update($pdo);
  */
-function sp_run_schema_update(PDO $pdo): array {
+function sp_run_schema_update(PDO $pdo, bool $markCurrent = true): array {
     $results = [];
 
     // ── Base tables (CREATE IF NOT EXISTS — safe to run on existing DBs) ──────────
@@ -261,7 +261,6 @@ function sp_run_schema_update(PDO $pdo): array {
             reviewed_at TIMESTAMP   NULL,
             review_note VARCHAR(255) NULL,
             created_at  TIMESTAMP   NOT NULL DEFAULT CURRENT_TIMESTAMP,
-            FOREIGN KEY (account_id) REFERENCES accounts(id) ON DELETE CASCADE,
             INDEX idx_leave_account (account_id, status),
             INDEX idx_leave_status (status)
         ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci");
@@ -566,7 +565,6 @@ function sp_run_schema_update(PDO $pdo): array {
             body       TEXT         NOT NULL,
             created_at TIMESTAMP    NOT NULL DEFAULT CURRENT_TIMESTAMP,
             updated_at TIMESTAMP    NULL DEFAULT NULL ON UPDATE CURRENT_TIMESTAMP,
-            FOREIGN KEY (account_id) REFERENCES accounts(id) ON DELETE CASCADE,
             INDEX idx_notes_account (account_id, updated_at)
         ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci");
         $results[] = ['ok', 'call_notes — table ready ✓'];
@@ -702,6 +700,8 @@ function sp_run_schema_update(PDO $pdo): array {
         }
     }
 
+    // The combined updater locks only after all numbered migrations and checks pass.
+    if (!$markCurrent || in_array('err', array_column($results, 0), true)) return $results;
     // Mark schema current so repository ensureSchema() skips DDL on every poll.
     try {
         $autoload = dirname(__DIR__) . '/app/Bootstrap/autoload.php';

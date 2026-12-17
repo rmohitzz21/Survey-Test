@@ -220,7 +220,7 @@ function h($v): string
       <div class="nav">
         <a href="index.php">← Open app</a>
         <a href="data.php">Data page</a>
-        <a href="update-live-db.php">Legacy schema update</a>
+        <a href="update-live-db.php">Full database update</a>
         <a href="migrate-versioned.php">Refresh status</a>
       </div>
     </div>

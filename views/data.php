@@ -82,11 +82,6 @@
       </div>
     </form>
   </dialog>
-  <details x-show="isMasterAdmin" class="drive-tools">
-    <summary>Database tools</summary>
-    <a href="migrate-versioned.php">Run versioned migrations</a>
-    <a href="update-live-db.php">Legacy schema update</a>
-  </details>
 </div>
 <style>
 .drive{font-size:13px;color:#20354a;--surface:#fff;--edge:#dce4ec;--raised:#f2f6fa;--accent:#175cd3}
@@ -104,14 +99,11 @@
 .drive th:first-child{width:55%}
 .drive td :is(a,button){display:flex;align-items:center;gap:9px;text-align:left;white-space:normal;overflow-wrap:anywhere}
 .drive svg{width:17px;height:17px;flex:none;color:var(--accent)}
-.drive td :is(a,button):hover,.drive-path button,.drive-tools a{color:var(--accent);text-decoration:underline}
+.drive td :is(a,button):hover,.drive-path button{color:var(--accent);text-decoration:underline}
 .drive p{padding:10px 0}
 .drive-list p{padding:40px 12px;text-align:center}
 .drive-error{color:#c32b28}
 .dark-mode .drive-error{color:#ff9999}
-.drive-tools{margin-top:20px;font-size:12px}
-.drive-tools summary{cursor:pointer}
-.drive-tools a{display:inline-block;margin:8px 16px 0 0}
 @media(max-width:620px){.drive-bar span,.drive th:nth-child(3),.drive td:nth-child(3){display:none}.drive td,.drive th{padding:8px 5px;white-space:normal;overflow-wrap:anywhere}.drive table{table-layout:fixed}.drive th:first-child{width:50%}}
 .drive-dialog{margin:auto;width:min(430px,94vw);padding:20px;background:var(--surface);color:inherit;border:1px solid var(--edge);border-radius:12px;overflow-wrap:anywhere}
 .drive-dialog::backdrop{background:#071d2b88}

@@ -75,7 +75,7 @@ function spApp() {
       teams:'team', leave:'team', warnings:'team', approvals:'team'
     },
     statFilter: '',
-    // Launch Project | Internal Task (same page; scopes list + stats)
+    // Add Project | Add Internal Task (same page; scopes list + stats)
     dashBoard: 'client', // 'client' | 'internal'
     // false on Dashboard home (index.php); true when ?board=client|internal
     boardActive: false,
@@ -809,7 +809,7 @@ function spApp() {
       return this.employeeFilterNames;
     },
 
-    /** Distinct client names on the active board (for Launch Project filter). */
+    /** Distinct client names on the active board (for Add Project filter). */
     get clientFilterNames() {
       const names = [];
       const seen = new Set();
@@ -827,7 +827,7 @@ function spApp() {
     get viewTitle() {
       if (this.view === 'dashboard' && !this.boardActive) return 'Dashboard';
       if ((this.view === 'dashboard' && this.boardActive) || this.view === 'inquiries') {
-        return this.dashBoard === 'internal' ? 'Internal Task' : 'Launch Project';
+        return this.dashBoard === 'internal' ? 'Add Internal Task' : 'Add Project';
       }
       return {dashboard:'Dashboard',tasks:'My Tasks',approvals:'User Management',reminders:'Reminders',reports:'Reports',messages:'Chat',attendance:'Attendance',calendar:'Inquiry Calendar',announcements:'Announcements',leave:'Leave',warnings:'Warnings',teams:'Teams',notes:'My Diary',resources:'Company Document',sales_team:'Company Register',new_inquiry:'Inquiry Register',data:'Data'}[this.view]||'';
     },
@@ -838,7 +838,7 @@ function spApp() {
 
     get boardCreateLabel() {
       if (!this.boardActive || (this.view !== 'dashboard' && this.view !== 'inquiries')) return '';
-      return this.dashBoard === 'internal' ? 'Create Task' : 'Launch Project';
+      return this.dashBoard === 'internal' ? 'Add Internal Task' : 'Add Project';
     },
 
     get boardInquiryType() {
@@ -1922,7 +1922,7 @@ function spApp() {
       if (this.addInquiryForm) this.addInquiryForm.errors = {};
     },
     /**
-     * From New Inquiry “Launch Project” column: switch to Launch Project board
+     * From New Inquiry “Add Project” column: switch to Add Project board
      * and open the create form prefilled from the sales inquiry + company.
      */
     openLaunchFromSalesInquiry(payload) {
@@ -2004,7 +2004,7 @@ function spApp() {
     openEditInquiry(inq) {
       if (!inq || !inq.id || !this.isLaunchProjectBoard) return;
       if ((inq.inquiry_type || 'Client Project') === 'Internal Usage') {
-        this.addToast('Edit is only available on Launch Project.', 'info');
+        this.addToast('Edit is only available on Add Project.', 'info');
         return;
       }
       this.editingInquiryId = inq.id;
@@ -2305,8 +2305,8 @@ function spApp() {
           });
         }
         const launchLabel = d.replayed
-          ? ('Already launched as ' + d.id)
-          : (fromSales ? ('Launched ' + d.id) : ('Inquiry ' + d.id + ' created'));
+          ? ('Already added as ' + d.id)
+          : (fromSales ? ('Added project ' + d.id) : ('Inquiry ' + d.id + ' created'));
         if (files && files.length) {
           const fd = new FormData();
           fd.append('inquiry_id', d.id);
@@ -4517,10 +4517,6 @@ function spApp() {
     dueDateOnly(inq) {
       if (!inq.due_date || inq.due_date === 'TBD') return 'TBD';
       return inq.due_date;
-    },
-    dueTimeOnly(inq) {
-      if (!inq.due_date || inq.due_date === 'TBD' || !inq.due_time) return '';
-      return this.fuTimeLabel(inq.due_time);
     },
     // When the inquiry was generated (created_at), fallback to stored date string.
     inqCreatedDate(inq) {

@@ -496,6 +496,10 @@ $bootRecent = array_map(static function ($r) {
       <a href="../index.php">← Back to App</a>
       <a href="../manage-user.php">Manage users</a>
       <a href="../migrate.php">Migrate / schema</a>
+      <?php if (is_master_admin()): ?>
+        <a href="../update-live-db.php">Full database update</a>
+        <a href="../migrate-versioned.php">Versioned migrations</a>
+      <?php endif; ?>
       <a href="../api/logout.php">Sign out</a>
     </div>
   </aside>

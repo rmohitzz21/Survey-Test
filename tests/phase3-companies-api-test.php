@@ -85,6 +85,10 @@ $createBody = [
     'services' => ['Market Research', 'Online Surveys & Panels'],
     'outreach_result' => 'Not contacted',
 ];
+foreach (['', '   ', 'not a website', 'ftp://example.com'] as $invalidWebsite) {
+    $r = $ctl->action($member, 'create', ['website' => $invalidWebsite] + $createBody);
+    check(!$r->ok && $r->http === 400, 'missing or invalid website rejected');
+}
 $r = $ctl->action($member, 'create', $createBody);
 check($r->ok, 'member create company');
 $payload = $r->toArray();
@@ -101,20 +105,23 @@ check($r->ok, 'owner can reload detail');
 check(($r->toArray()['data']['company_name'] ?? '') === "Phase3 Co $marker", 'detail company name matches');
 
 // Invalid inputs
-$r = $ctl->action($member, 'create', ['company' => '', 'emails' => ['a@b.com']]);
+$r = $ctl->action($member, 'create', ['company' => '', 'website'=>'example.com', 'emails' => ['a@b.com']]);
 check(!$r->ok && $r->http === 400, 'empty company name rejected');
 $r = $ctl->action($member, 'create', [
     'company' => "Bad email $marker",
+    'website' => 'example.com',
     'emails' => ['not-an-email'],
 ]);
 check(!$r->ok, 'invalid email rejected');
 $r = $ctl->action($member, 'create', [
     'company' => "Dup email list $marker",
+    'website' => 'example.com',
     'emails' => ["dup.$marker@example.invalid", "dup.$marker@example.invalid"],
 ]);
 check(!$r->ok && str_contains($r->message, 'Duplicate'), 'duplicate email in payload rejected');
 $r = $ctl->action($member, 'create', [
     'company' => "Too many $marker",
+    'website' => 'example.com',
     'emails' => [
         "a1.$marker@example.invalid", "a2.$marker@example.invalid",
         "a3.$marker@example.invalid", "a4.$marker@example.invalid",

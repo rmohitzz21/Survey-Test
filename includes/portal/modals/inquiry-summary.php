@@ -129,9 +129,6 @@
 
     <div class="border-t border-[#E4E7EC] px-5 py-3.5 flex justify-end gap-2 shrink-0 rounded-b-[14px] bg-white print-hide">
       <button @click="summaryFor=null" class="text-[12px] font-bold px-4 py-2 rounded-[8px] bg-[#F2F4F7] text-[#344054] hover:bg-[#E4E7EC] transition-colors">Close</button>
-      <button onclick="window.print()" class="flex items-center gap-1.5 text-[12px] font-bold px-4 py-2 rounded-[8px] bg-[#071D2B] text-white hover:bg-[#0a2d43] transition-colors">
-        <svg class="w-3 h-3"><use href="#icon-printer"/></svg>Print Summary
-      </button>
     </div>
   </div>
 </div>

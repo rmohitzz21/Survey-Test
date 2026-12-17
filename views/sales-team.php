@@ -266,8 +266,8 @@
               <label class="ar-field"><span>Company name *</span>
                 <input type="text" x-model="addForm.company" required maxlength="150" autocomplete="organization">
               </label>
-              <label class="ar-field"><span>Website URL (optional)</span>
-                <input type="text" inputmode="url" autocomplete="url" maxlength="255" x-model="addForm.website" placeholder="company.com">
+              <label class="ar-field"><span>Website URL<span x-show="!editingId"> *</span></span>
+                <input type="text" inputmode="url" autocomplete="url" :required="!editingId" maxlength="255" x-model="addForm.website" placeholder="company.com">
               </label>
             </div>
 
@@ -853,6 +853,10 @@ function salesTeamUi() {
       this.servicePickerOpen = false;
       if (!String(this.addForm.company || '').trim()) {
         this.addErr = 'Company name is required.';
+        return;
+      }
+      if (!this.editingId && !this.addForm.website.trim()) {
+        this.addErr = 'Website URL is required.';
         return;
       }
       const emails = this.addForm.emails.map(e => String(e.value || '').trim()).filter(Boolean).slice(0, 4);

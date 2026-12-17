@@ -135,7 +135,9 @@ final class SchemaGuard
         if (!is_dir($dir)) {
             mkdir($dir, 0775, true);
         }
-        file_put_contents(self::lockFile(), self::VERSION . "\n" . date('c') . "\n");
+        if (file_put_contents(self::lockFile(), self::VERSION . "\n" . date('c') . "\n") === false) {
+            throw new \RuntimeException('Cannot write the schema lock. Check storage permissions.');
+        }
         self::$locked = true;
     }
 

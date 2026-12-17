@@ -41,13 +41,13 @@
   <div class="bg-white rounded-[14px] w-full max-w-[980px] flex flex-col min-h-0" style="box-shadow:0 20px 60px rgba(7,29,43,0.18);max-height:90vh">
     <div class="flex items-center justify-between px-5 py-4 rounded-t-[14px] shrink-0" style="background:#071D2B">
       <div>
-        <h2 class="text-[17px] font-bold text-white leading-tight" x-text="editingInquiryId ? 'Edit Project' : (launchingSalesInquiryId ? 'Launch Project' : (boardCreateLabel || 'Add Inquiry'))">Add Inquiry</h2>
+        <h2 class="text-[17px] font-bold text-white leading-tight" x-text="editingInquiryId ? 'Edit Project' : (launchingSalesInquiryId ? 'Add Project' : (boardCreateLabel || 'Add Inquiry'))">Add Inquiry</h2>
       </div>
       <button @click="closeAddInquiry()" class="hover:text-white transition-colors ml-4 text-xl" style="color:rgba(255,255,255,0.5)">✕</button>
     </div>
     <div class="overflow-y-auto flex-1 min-h-0 p-5 space-y-5">
       <!-- Inquiry Details -->
-      <!-- Project Details (Launch Project only; hidden on Internal Task) -->
+      <!-- Project Details (Add Project only; hidden on Add Internal Task) -->
       <div x-show="isLaunchProjectBoard">
         <div class="text-[10px] font-bold uppercase tracking-[0.06em] text-[#667085] pb-1.5 border-b border-[#E4E7EC] mb-3">Project Details</div>
         <div class="grid grid-cols-2 gap-3">
@@ -494,7 +494,7 @@
           <span class="flex items-center gap-1.5">✓ Saved!</span>
         </template>
         <template x-if="_inquirySave===''">
-          <span class="flex items-center gap-1.5"><span x-text="editingInquiryId ? 'Save Project' : (boardCreateLabel || 'Save Inquiry')">Save Inquiry</span> <svg class="w-3 h-3"><use href="#icon-arrow-right"/></svg></span>
+          <span class="flex items-center gap-1.5"><span x-text="editingInquiryId ? 'Save Project' : (launchingSalesInquiryId ? 'Add Project' : (boardCreateLabel || 'Save Inquiry'))">Save Inquiry</span> <svg class="w-3 h-3"><use href="#icon-arrow-right"/></svg></span>
         </template>
       </button>
     </div>

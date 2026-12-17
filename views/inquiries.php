@@ -292,11 +292,9 @@
                     <div class="inq-card-label text-[10px] font-bold uppercase tracking-[0.04em] text-[#667085] mb-0.5">Currently With</div>
                     <div class="inq-name text-[11px] font-bold text-[#172B3A]" x-text="inq.current_owner"></div>
                   </div>
-                  <!-- Internal tasks also show the saved due time. -->
                   <div class="inq-cell" style="width:110px">
                     <div class="inq-card-label text-[10px] font-bold uppercase tracking-[0.04em] text-[#667085] mb-0.5">Due</div>
                     <div class="text-[11px] font-semibold leading-tight" :class="isOverdue(inq)?'text-[#B42318]':'text-[#344054]'" x-text="dueDateOnly(inq)"></div>
-                    <div x-show="inq.inquiry_type==='Internal Usage' && dueTimeOnly(inq)" class="text-[10px] font-semibold leading-tight" :class="isOverdue(inq)?'text-[#B42318]':'text-[#667085]'" x-text="dueTimeOnly(inq)"></div>
                   </div>
                   <div class="inq-cell inq-cell-status" style="width:100px">
                     <div class="inq-card-label text-[10px] font-bold uppercase text-[#667085]">Project Status</div>

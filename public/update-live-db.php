@@ -8,7 +8,7 @@ require_once dirname(__DIR__) . '/app/Bootstrap/paths.php';
  *   2. Open:  https://your-domain.com/update-live-db.php
  *   3. Confirm the database name, then click Update
  *
- * Safe to re-run. Historical deadline changes are logged.
+ * Back up the portal and pause writes before updating. DDL can commit partially.
  */
 require_once SP_ROOT . '/includes/auth.php';
 require_utility_master_admin('login.php');
@@ -33,6 +33,11 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
         try {
             $locked = (int)$pdo->query("SELECT GET_LOCK('$lock',0)")->fetchColumn() === 1;
             if (!$locked) throw new RuntimeException('Another update is running or the database lock is unavailable.');
+            require_once SP_ROOT . '/includes/verify-portal-schema.php';
+            if ($pdo->query('SELECT DATABASE()')->fetchColumn() !== DB_NAME) {
+                throw new RuntimeException('Unexpected database selected.');
+            }
+            $pdo->exec("SET SESSION sql_mode = CONCAT_WS(',', NULLIF(@@SESSION.sql_mode,''), 'STRICT_ALL_TABLES')");
             $required = [
                 '20261205_001_sales_register_foundation.php',
                 '20261205_002_sales_inquiry_idempotency.php',
@@ -44,11 +49,30 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
                 '20261216_003_attendance.php',
                 '20261216_004_announcement_attachments.php',
                 '20261216_005_legacy_deadlines.php',
+                '20261216_006_portal_schema.php',
             ];
             foreach ($required as $file) {
                 if (!is_readable("$dir/$file")) throw new RuntimeException("Missing database/migrations/$file");
             }
             $migrator = new \App\Support\VersionedMigrator($pdo, $dir);
+            foreach ($migrator->discover() as $item) {
+                if (!in_array(basename($item['file']), $required, true)) {
+                    throw new RuntimeException('Unexpected migration file: ' . $item['version']);
+                }
+            }
+            // Refuse values that could be rounded or truncated by legacy ALTERs.
+            foreach ([
+                ['leave_requests','days','days IS NULL OR ABS(days)>999.9 OR days<>ROUND(days,1)'],
+                ['inquiry_steps','due','due IS NULL OR CHAR_LENGTH(due)>32'],
+                ['inquiries','outcome_reason','OCTET_LENGTH(outcome_reason)>65535'],
+                ['messages','attachment','OCTET_LENGTH(attachment)>65535'],
+            ] as [$table, $column, $unsafe]) {
+                $exists = $pdo->query("SELECT COUNT(*) FROM information_schema.COLUMNS
+                    WHERE TABLE_SCHEMA=DATABASE() AND TABLE_NAME='$table' AND COLUMN_NAME='$column'")->fetchColumn();
+                if ($exists && $pdo->query("SELECT 1 FROM $table WHERE $unsafe LIMIT 1")->fetchColumn()) {
+                    throw new RuntimeException("Review $table.$column before updating. Conversion could lose data.");
+                }
+            }
             if ($pdo->query("SHOW TABLES LIKE 'company_emails'")->fetchColumn()) {
                 $duplicates = $pdo->query("SELECT GROUP_CONCAT(company_id ORDER BY company_id)
                     FROM company_emails GROUP BY email HAVING COUNT(*) > 1 LIMIT 10")->fetchAll(PDO::FETCH_COLUMN);
@@ -56,7 +80,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
                     . implode(' / ', $duplicates) . ' before updating. No email links were removed.');
             }
             \App\Support\SchemaGuard::unlock();
-            $results = sp_run_schema_update($pdo);
+            $results = sp_run_schema_update($pdo, false);
             if (in_array('err', array_column($results, 0), true)) {
                 throw new RuntimeException('Base schema errors. Versioned migrations paused.');
             }
@@ -65,6 +89,8 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
                 $results[] = ['ok', $done['version'] . ' — ' . implode(' ', $done['steps'])];
             }
             if ($migrator->pending()) throw new RuntimeException('Pending migrations remain.');
+            $results[] = ['ok', sp_verify_portal_schema($pdo)];
+            \App\Support\SchemaGuard::lock();
             $results[] = ['ok', 'All discovered migrations recorded. No pending versions.'];
         } catch (Throwable $e) {
             if ($pdo->inTransaction()) $pdo->rollBack();
@@ -128,7 +154,7 @@ function h($v): string {
   <div class="card">
     <div class="head">
       <h1>Update live database</h1>
-      <p>Master Admin · <?= h($user['name'] ?? '') ?> · safe to re-run</p>
+      <p>Master Admin · <?= h($user['name'] ?? '') ?> · 11 migrations</p>
     </div>
     <div class="body">
 
@@ -162,10 +188,14 @@ function h($v): string {
       <?php else: ?>
         <div class="warn">
           Confirm this is your <strong>live</strong> database name above.
-          Back up the database first. This runs base schema updates and pending versioned migrations.
+          Back up the database and files first. Pause writes until checks pass.
+          Schema changes can commit even if a later step fails. This runs base schema updates,
+          pending migrations and a final check of 39 tables and the workflow view.
           Past internal deadlines without a time and steps with incomplete AM/PM default to 11:59 PM
           unless a matching parent time is available. Originals are retained in <code>deadline_repair_log</code>.
           Shared email conflicts must be resolved manually.
+          The update removes the old category name uniqueness rule and the legacy account deletion
+          cascades for notes and leave requests. Attachments follow their parent inquiry or step on deletion.
           Includes <strong>call_notes</strong>, <strong>calendar_holidays</strong>,
           <strong>resources</strong> (needs writable <code>uploads/resources/</code>),
           <strong>project_categories</strong>,

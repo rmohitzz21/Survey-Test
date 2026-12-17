@@ -573,7 +573,7 @@ final class InquiryService
                     'inquiry_workflow',
                     $salesId,
                     (int)$user['id'],
-                    'Launched Launch Project ' . $projectId . '.',
+                    'Added project ' . $projectId . '.',
                     'PM assigned'
                 );
                 if (($sales['result'] ?? '') !== 'Won' && ($sales['result'] ?? '') !== 'Lost') {

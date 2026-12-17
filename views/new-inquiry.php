@@ -23,9 +23,9 @@ $registerEditor = static function (string $ref, string $label, string $placehold
          style="font-family:'Segoe UI',Arial,sans-serif;color:var(--register-text, #192c40)">
 
       <div class="ir-summary">
-        <span><b x-text="summary.inquiries"></b>Inquiries</span>
         <span><b x-text="summary.open"></b>Open</span>
-        <span><b x-text="summary.won"></b>Won</span>
+        <span><b x-text="summary.closed"></b>Closed</span>
+        <span><b x-text="summary.hold"></b>Hold</span>
       </div>
 
       <div class="ir-filters">
@@ -139,8 +139,8 @@ $registerEditor = static function (string $ref, string $label, string $placehold
         .act-row.is-latest.is-overdue .act-latest{background:#b42318;color:white;border-color:transparent}
         .ir-last-update{display:inline-flex;align-items:center;flex-wrap:nowrap;white-space:nowrap;gap:0 6px;max-width:100%}
         .ir-result{display:inline-block;font-size:12px;font-weight:600;line-height:20px;text-align:left}
-        .ir-table td[data-label="Launch Project"] .ir-muted,
-        .ir-table td[data-label="Launch Project"] .ir-link{display:inline-block;max-width:100%;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;vertical-align:middle}
+        .ir-table td[data-label="Add Project"] .ir-muted,
+        .ir-table td[data-label="Add Project"] .ir-link{display:inline-block;max-width:100%;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;vertical-align:middle}
 
         .ir-muted{color:var(--register-muted, #6a7685);font-size:13px}
         .ir-assign-cell{position:relative;max-width:150px}
@@ -609,7 +609,7 @@ $registerEditor = static function (string $ref, string $label, string $placehold
             </div>
             <fieldset x-show="addForm.company_id === 'new'" class="ir-add-grid" :disabled="addForm.company_id !== 'new' || saving">
               <label class="ir-add-field"><span>Company name *</span><input type="text" required maxlength="150" x-model="lead.company"></label>
-              <label class="ir-add-field"><span>Website URL</span><input type="text" maxlength="255" x-model="lead.website" placeholder="company.com"></label>
+              <label class="ir-add-field"><span>Website URL *</span><input type="text" required inputmode="url" maxlength="255" x-model="lead.website" placeholder="company.com"></label>
               <label class="ir-add-field"><span>Primary email *</span><input required type="email" maxlength="150" x-model="lead.primary"></label>
               <label class="ir-add-field"><span>Secondary email</span><input type="email" maxlength="150" x-model="lead.secondary"></label>
               <button type="button" class="req-save" @click="createLead()" :disabled="saving">Save Lead</button>
@@ -1093,12 +1093,9 @@ function newInquiryUi() {
       else row.assign_to.push(name);
     },
     get summary() {
-      const list = this.filteredRows;
-      return {
-        inquiries: list.length,
-        open: list.filter(r => !CLOSED.has(r.result) && r.result !== 'Hold').length,
-        won: list.filter(r => r.result === 'Won').length,
-      };
+      const counts = { open: 0, closed: 0, hold: 0 };
+      for (const row of this.filteredRows) counts[this.resultDisplay(row.result).toLowerCase()]++;
+      return counts;
     },
     get needsOtherText() {
       return this.actForm.workflow === 'Other';
@@ -1251,11 +1248,11 @@ function newInquiryUi() {
     canLaunch(row) {
       return !!(row && row.id && !row.launched_project_id);
     },
-    /** Open Launch Project form prefilled from this sales inquiry (does not auto-create). */
+    /** Open Add Project form prefilled from this sales inquiry (does not auto-create). */
     async openLaunchProjectForm(row) {
       if (!this.canLaunch(row) || this.saving) return;
       if (typeof this.openLaunchFromSalesInquiry !== 'function') {
-        this.toast('Launch Project form is unavailable on this page.', 'info');
+        this.toast('Add Project form is unavailable on this page.', 'info');
         return;
       }
       this.saving = true;
@@ -1794,8 +1791,8 @@ function newInquiryUi() {
     async createLead() {
       if (this.saving) return;
       this.leadError = '';
-      if (!this.lead.company.trim() || !this.lead.primary.trim()) {
-        this.leadError = 'Enter a company name and primary email.';
+      if (!this.lead.company.trim() || !this.lead.website.trim() || !this.lead.primary.trim()) {
+        this.leadError = 'Enter a company name, website URL and primary email.';
         return;
       }
       this.saving = true;
