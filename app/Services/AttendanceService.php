@@ -15,6 +15,7 @@ final class AttendanceService
     // Authentication must remain available during a rolling database deployment.
     public function record(string $event): void
     {
+        if (defined('SP_DB_FROZEN')) return;
         $user = $_SESSION['user'] ?? [];
         if (empty($user['id']) || $user['role'] === 'Client') return;
         $key = $_SESSION['attendance_key'] ?? null;
