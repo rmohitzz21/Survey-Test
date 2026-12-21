@@ -64,6 +64,8 @@ final class CompanyService
             }
             return match ($action) {
                 'list' => $this->list($user, $body),
+                'inquiry_search' => ServiceResult::success($this->repo->searchForInquiry((string)($body['q'] ?? ''))),
+                'my_leads', 'lead_page' => $this->leadPage($user, $body, $action === 'my_leads'),
                 'industries' => ServiceResult::success($this->repo->industryNames()),
                 'get', 'detail' => $this->detail($user, (int)($body['id'] ?? $_GET['id'] ?? 0)),
                 'create' => $this->create($user, $body),
@@ -78,6 +80,28 @@ final class CompanyService
         } catch (Throwable $e) {
             return ServiceResult::fail('Server error: ' . $e->getMessage(), 500);
         }
+    }
+
+    private function leadPage(array $user, array $body, bool $personal): ServiceResult
+    {
+        $filters = ['email' => trim((string)($body['email'] ?? ''))];
+        foreach (['from', 'to'] as $key) {
+            $day = (string)($body[$key] ?? '');
+            if ($day !== '' && (!preg_match('/^(\d{4})-(\d{2})-(\d{2})$/D', $day, $parts)
+                || !checkdate((int)$parts[2], (int)$parts[3], (int)$parts[1]))) {
+                return ServiceResult::fail('Invalid lead date.');
+            }
+            $filters[$key] = $day;
+        }
+        if ($filters['to'] !== '' && $filters['from'] > $filters['to']) {
+            return ServiceResult::fail('End date must be on or after the start date.');
+        }
+        $creator = !$personal && $this->policy->isAdmin($user) ? null : (int)$user['id'];
+        $filters['creator'] = (string)($body['creator'] ?? '');
+        $filters['result'] = (string)($body['result'] ?? '');
+        $page = $this->repo->leadPage($creator, $filters, (int)($body['page'] ?? 1));
+        $page['rows'] = array_map([$this, 'presentListRow'], $page['rows']);
+        return ServiceResult::success($page);
     }
 
     /** @param array<string,mixed> $filters */

@@ -9,17 +9,27 @@ function component(view, name) {
 
 const leads = component('sales-team', 'salesTeamUi');
 leads.view = 'sales_team';
+leads.isAdmin = true;
+leads.todayStr = '2024-03-01';
 leads.rows = Array.from({length: 12}, (_, i) => leads.mapListRow({
   id: i + 1, contact_role: i < 10 ? 'Client' : 'Vendor', also_vendor: i === 0,
   created_by_account_id: i % 2 + 1, created_by_name: i % 2 ? 'Sam' : 'Ava',
   handled_by_name: 'Pat', company_name: 'Company ' + i
 }));
 assert.deepEqual(leads.summary, {companies:12, clients:10, vendors:2, freelancers:0});
-assert.deepEqual(leads.creatorCounts.map(c => c.count), [6,6]);
-leads.filters.creator = '1';
-assert.equal(leads.summary.companies, 6);
-leads.filters.name = ' COMPANY 11 ';
-assert.equal(leads.summary.companies, 0);
+leads.resetFilters();
+leads.filters.period = 'yesterday';
+assert.deepEqual(leads.leadRange, {from:'2024-02-29',to:'2024-02-29'});
+leads.filters.period = 'today';
+assert.deepEqual(leads.leadRange, {from:'2024-03-01',to:'2024-03-01'});
+leads.filters.period = 'month';
+leads.filters.leadMonth = '2024-02';
+assert.deepEqual(leads.leadRange, {from:'2024-02-01',to:'2024-02-29'});
+leads.filters.period = 'custom';
+leads.filters.from = '2024-02-29';
+assert.deepEqual(leads.leadRange, {from:'2024-02-29',to:'2024-03-01'});
+leads.filters.period = 'day';
+assert.deepEqual(leads.leadRange, {from:'2024-02-29',to:'2024-02-29'});
 leads.resetFilters();
 leads.view = 'vendors';
 assert.deepEqual(leads.summary, {companies:3, clients:0, vendors:3, freelancers:0});
@@ -50,6 +60,29 @@ assert.equal(inquiries.monthOptions[0].v, '2026-12');
 inquiries.resetFilters();
 assert.equal(inquiries.filteredRows.length, 3);
 
+async function checkPersonalSearch() {
+  const member = component('sales-team', 'salesTeamUi');
+  member.view = 'sales_team';
+  member.isAdmin = false;
+  member.todayStr = '2026-12-21';
+  member.filters.period = 'today';
+  let finish;
+  member.api = (action, body) => {
+    assert.equal(action, 'my_leads');
+    assert.equal(body.from, member.todayStr);
+    if (!body.email) return new Promise(resolve => { finish = resolve; });
+    assert.equal(body.email, '@surveypacific.com');
+    return {ok:true, data:{total:9, rows:[{id:3}]}};
+  };
+  const slow = member.reload();
+  member.filters.name = '@surveypacific.com';
+  await member.reload();
+  finish({ok:true, data:{total:8, rows:[{id:7}]}});
+  await slow;
+  assert.equal(member.sharedCount, 9);
+  assert.deepEqual(member.filteredRows.map(r=>r.id), [3]);
+}
+
 async function checkVerification() {
   const row = leads.mapListRow({id:42, contact_role:'Vendor', can_verify_vendor:true});
   leads.rows = [row];
@@ -67,5 +100,5 @@ async function checkVerification() {
   assert.equal(calls, 1);
   assert.equal(leads.mapListRow({vendor_verified:true}).verified, true);
 }
-checkVerification().then(() => console.log('Register filters, vendor defaults and verification passed'))
+Promise.all([checkPersonalSearch(), checkVerification()]).then(() => console.log('Register filters, personal search, vendor defaults and verification passed'))
   .catch(error => { console.error(error); process.exitCode = 1; });

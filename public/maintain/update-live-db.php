@@ -31,6 +31,10 @@ $preflightError = '';
 $vendorStatus = '';
 $pending = [];
 $timestampOnly = false;
+$targeted = false;
+$schemaReady = false;
+$schemaStatus = '';
+$vendorVersion = '20261218_001_vendor_register';
 $timestampVersion = '20261218_002_timestamp_defaults';
 try {
     if ($database !== DB_NAME || $database === '') {
@@ -48,7 +52,7 @@ try {
         '20261216_004_announcement_attachments.php',
         '20261216_005_legacy_deadlines.php',
         '20261216_006_portal_schema.php',
-        '20261218_001_vendor_register.php',
+        $vendorVersion . '.php',
         $timestampVersion . '.php',
     ];
     foreach ($required as $file) {
@@ -68,18 +72,29 @@ try {
     if (array_diff($recorded, $versions)) {
         throw new RuntimeException('The database has migrations outside this release. Check the deployed version.');
     }
-    $pending = array_diff($versions, $recorded);
-    $timestampOnly = array_values($pending) === [$timestampVersion];
-    // A form shown for a narrow repair must never run a broader update on submit.
-    $target = hash_hmac('sha256', $target . json_encode(array_values($pending)), $csrf);
+    $pending = array_values(array_diff($versions, $recorded));
+    $timestampOnly = $pending === [$timestampVersion];
+    $targeted = $pending && !array_diff($pending, [$vendorVersion, $timestampVersion]);
     require_once SP_ROOT . '/includes/verify-portal-schema.php';
+    if (!$pending) {
+        try {
+            $schemaStatus = sp_verify_portal_schema($pdo);
+            $schemaReady = true;
+        } catch (RuntimeException $e) {
+            $schemaStatus = $e->getMessage();
+        }
+    }
+    // A form shown for a narrow repair must never run a broader update on submit.
+    $target = hash_hmac('sha256', $target . json_encode([$pending, $schemaStatus]), $csrf);
 } catch (Throwable $e) {
     $preflightError = $e->getMessage();
 }
 
 if ($_SERVER['REQUEST_METHOD'] === 'POST' && $preflightError === '') {
     require_csrf();
-    if (sp_writes_frozen()) {
+    if ($schemaReady) {
+        $error = 'The schema is already current. No database changes were made.';
+    } elseif (sp_writes_frozen()) {
         $error = 'Database changes are currently locked.';
     } elseif (!is_string($_POST['target'] ?? null) || !hash_equals($target, $_POST['target'])) {
         $error = 'The connection changed. Review the database details and confirm again.';
@@ -95,7 +110,12 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && $preflightError === '') {
                 throw new RuntimeException('Unexpected database selected.');
             }
             $pdo->exec("SET SESSION sql_mode = CONCAT_WS(',', NULLIF(@@SESSION.sql_mode,''), 'STRICT_ALL_TABLES')");
-            if (!$timestampOnly) {
+            if ($targeted) {
+                $items = $migrator->pending();
+                if (array_column($items, 'version') !== $pending) {
+                    throw new RuntimeException('Pending migrations changed. Review status again.');
+                }
+            } else {
                 // Refuse values that could be rounded or truncated by legacy ALTERs.
                 foreach ([
                     ['leave_requests','days','days IS NULL OR ABS(days)>999.9 OR days<>ROUND(days,1)'],
@@ -120,10 +140,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && $preflightError === '') {
                 if (in_array('err', array_column($results, 0), true)) {
                     throw new RuntimeException('Base schema errors. Versioned migrations paused.');
                 }
-            }
-            $items = $migrator->pending();
-            if ($timestampOnly && array_column($items, 'version') !== [$timestampVersion]) {
-                throw new RuntimeException('Pending migrations changed. Review status again.');
+                $items = $migrator->pending();
             }
             foreach ($items as $item) {
                 $done = $migrator->applyOne($item['version'], $item['file']);
@@ -214,7 +231,8 @@ function h($v): string {
         <b>Host</b><span><?= h(DB_HOST) ?></span>
         <b>Database</b><span><?= h($database) ?></span>
         <?php if ($vendorStatus !== ''): ?>
-          <b>Add Vendor</b><span><?= h($vendorStatus) ?></span>
+          <b>Vendor register</b><span><?= h($vendorStatus) ?></span>
+          <b>Verification</b><span>Uses existing sales activity records. Register filters need no new columns.</span>
         <?php endif; ?>
         <?php if (!$ran && $preflightError === ''): ?>
           <b>Migrations</b><span><?= count($pending) ?> pending out of <?= count($versions) ?></span>
@@ -229,6 +247,9 @@ function h($v): string {
       <?php if ($preflightError !== ''): ?>
         <div class="bad"><?= h($preflightError) ?></div>
         <a href="./">Back to Maintain</a>
+      <?php elseif ($schemaReady): ?>
+        <div class="ok">Database up to date. No update required. <?= h($schemaStatus) ?></div>
+        <div class="nav"><a href="./">Maintain</a> · <a href="../index.php">Open app</a></div>
       <?php elseif ($ran): ?>
         <div class="<?= $errN ? 'bad' : 'ok' ?>">
           <?= $errN ? 'Update incomplete. Some changes may already have committed.' : 'Schema verified. No pending migrations remain.' ?>
@@ -249,6 +270,7 @@ function h($v): string {
           <a href="update-live-db.php">Review status</a>
         </div>
       <?php else: ?>
+        <?php if ($schemaStatus !== ''): ?><div class="bad">Schema review required. <?= h($schemaStatus) ?></div><?php endif; ?>
         <div class="warn">
           <?php if ($environment === 'production'): ?>
             <strong>This will change the production database.</strong>
@@ -261,6 +283,11 @@ function h($v): string {
           <strong>Timestamp repair only.</strong> Check <code>deadline_repair_log.repaired_at</code>
           and <code>drive_items.created_at</code>, require non-null timestamps where safe, then
           verify the full schema. No base updates or deadline backfills will run.
+          <?php elseif ($targeted): ?>
+          <strong>Only the listed migrations will run.</strong>
+          Check vendor fields, unique email addresses and supporting tables.
+          <?php if (in_array($timestampVersion, $pending, true)): ?>Check timestamp defaults and repair them where safe.<?php endif; ?>
+          The updater then verifies the full schema without running legacy updates.
           <?php else: ?>
           This runs base schema updates,
           pending migrations and a final check of 39 tables and the workflow view.
@@ -290,7 +317,7 @@ function h($v): string {
           <input type="hidden" name="target" value="<?= h($target) ?>">
           <label for="confirm" style="text-transform:none">Type <code><?= h($confirmation) ?></code> to confirm</label>
           <input id="confirm" type="text" name="confirm" autocomplete="off" spellcheck="false" required>
-          <button class="btn btn-go" type="submit"><?= $timestampOnly ? 'Repair timestamps and verify schema' : 'Update ' . h($environment) . ' database schema' ?></button>
+          <button class="btn btn-go" type="submit"><?= $timestampOnly ? 'Repair timestamps and verify schema' : ($targeted ? 'Apply listed migrations and verify schema' : 'Update ' . h($environment) . ' database schema') ?></button>
         </form>
         <?php endif; ?>
         <div class="nav">

@@ -226,6 +226,12 @@ $registerEditor = static function (string $ref, string $label, string $placehold
         .ir-dlg.ir-dlg-add{width:min(860px,calc(100vw - 24px));max-height:94dvh;overflow:hidden}
         .ir-dlg.ir-dlg-add .ir-dlg-body{overflow:auto}
         .ir-dlg-add .ir-add-grid{align-items:start}
+        .ir-company-title{display:flex;align-items:center;justify-content:space-between;gap:8px}
+        .ir-company-title button{font-weight:600;color:var(--register-link,#2264b8);padding:4px}
+        .ir-company-options{max-height:210px;overflow:auto;border:1px solid var(--register-line,#d6dde6);border-radius:7px}
+        .ir-company-options [role=option]{padding:10px;cursor:pointer;overflow-wrap:anywhere;font-size:14px}
+        .ir-company-options [role=option]:is(:hover,[aria-selected=true]){background:rgba(76,152,231,.17)}
+        .ir-company-options small,.ir-company-hint{display:block;margin-top:3px;font:400 12px/1.4 "Segoe UI",sans-serif;color:var(--register-muted,#52667a)}
         .ir-dlg-add .ai-assign-menu{position:static;margin-top:4px;max-height:min(260px,48dvh)}
         .ir-dlg-add .ai-assign-opt{align-items:center;min-height:34px}
         .ir-dlg-add .ai-assign-opt input{appearance:auto;margin:0;flex:0 0 16px;width:16px;height:16px}
@@ -611,17 +617,32 @@ $registerEditor = static function (string $ref, string $label, string $placehold
             <button type="button" class="ir-dlg-close register-entry-close" aria-label="Close form" @click="closeAddInquiry()">✕</button>
           </div>
           <form id="register-inquiry-form" class="ir-dlg-body" style="display:flex;flex-direction:column;gap:14px" @submit.prevent="saveAddInquiry()">
-            <div>
-              <label class="ir-add-field">
-                <span>Company</span>
-                <select x-model="addForm.company_id">
-                  <option value="">Select company</option>
-                  <option value="new">+ Add new company</option>
-                  <template x-for="c in companies" :key="'co-' + c.id">
-                    <option :value="String(c.id)" x-text="c.company || c.company_name || ('Company #' + c.id)"></option>
-                  </template>
-                </select>
-              </label>
+            <div class="ir-add-field" @click.outside="dismissCompanySearch()">
+              <div class="ir-company-title">
+                <label for="inquiry-company">Company</label>
+                <button type="button" :disabled="saving" @click="toggleNewCompany()"
+                        x-text="addForm.company_id==='new' ? 'Search existing companies' : '+ Add new company'"></button>
+              </div>
+              <input id="inquiry-company" x-ref="companySearch" type="search" autocomplete="off" maxlength="150"
+                     x-show="addForm.company_id!=='new'" :disabled="saving" :value="companyQuery"
+                     placeholder="Search by company, email or domain…" role="combobox" aria-autocomplete="list"
+                     aria-controls="inquiry-company-options" :aria-expanded="companyMatches.length > 0"
+                     :aria-activedescendant="companyIndex < 0 ? null : 'company-match-'+companyIndex"
+                     @input="searchCompany($event.target.value)" @focus="if (!addForm.company_id) searchCompany(companyQuery)"
+                     @keydown.down.prevent="moveCompany(1)" @keydown.up.prevent="moveCompany(-1)"
+                     @keydown.enter.prevent="if (companyIndex >= 0) selectCompany(companyMatches[companyIndex])"
+                     @keydown.escape="if (companyMatches.length || companyBusy) { $event.stopPropagation(); $event.preventDefault(); dismissCompanySearch() }"
+                     @blur="dismissCompanySearch()">
+              <div id="inquiry-company-options" x-ref="companyOptions" class="ir-company-options" role="listbox"
+                   aria-label="Matching companies" x-show="companyMatches.length">
+                <template x-for="(c,i) in companyMatches" :key="c.id">
+                  <div role="option" :id="'company-match-'+i" :aria-selected="companyIndex===i"
+                       @mousedown.prevent @click="selectCompany(c)">
+                    <span x-text="c.company_name"></span><small x-text="c.email"></small>
+                  </div>
+                </template>
+              </div>
+              <div class="ir-company-hint" role="status" x-show="companyHint" x-text="companyHint"></div>
             </div>
             <fieldset x-show="addForm.company_id === 'new'" class="ir-add-grid" :disabled="addForm.company_id !== 'new' || saving">
               <label class="ir-add-field"><span>Company name *</span><input type="text" required maxlength="150" x-model="lead.company"></label>
@@ -994,6 +1015,63 @@ function newInquiryUi() {
   return {
     rows: [],
     companies: [],
+    companyQuery: '', companyMatches: [], companyIndex: -1, companyHint: '',
+    companyTimer: null, companyRequest: 0, companyBusy: false,
+    dismissCompanySearch() {
+      clearTimeout(this.companyTimer);
+      this.companyRequest++;
+      this.companyMatches = [];
+      this.companyIndex = -1;
+      this.companyBusy = false;
+      this.companyHint = '';
+    },
+    searchCompany(value) {
+      this.dismissCompanySearch();
+      this.companyQuery = value;
+      this.addForm.company_id = '';
+      const q = value.trim();
+      if (q.length < 2) {
+        this.companyHint = q ? 'Type at least two characters.' : '';
+        return;
+      }
+      const request = this.companyRequest;
+      this.companyBusy = true;
+      this.companyHint = 'Searching…';
+      this.companyTimer = setTimeout(async () => {
+        try {
+          const res = await this.apiCo('inquiry_search', {q});
+          if (request !== this.companyRequest) return;
+          if (!res.ok || !Array.isArray(res.data)) throw new Error();
+          this.companyMatches = res.data;
+          this.companyHint = !res.data.length ? 'No companies found.' :
+            (res.data.length === 10 ? 'Showing 10 matches. Keep typing to narrow the list.' : '');
+        } catch {
+          if (request === this.companyRequest) this.companyHint = 'Company search failed. Please try again.';
+        } finally {
+          if (request === this.companyRequest) this.companyBusy = false;
+        }
+      }, 250);
+    },
+    moveCompany(step) {
+      const n = this.companyMatches.length;
+      if (!n) return;
+      this.companyIndex = this.companyIndex < 0 ? (step > 0 ? 0 : n - 1) : (this.companyIndex + n + step) % n;
+      this.$refs.companyOptions.querySelectorAll('[role=option]')[this.companyIndex]?.scrollIntoView({block:'nearest'});
+    },
+    selectCompany(c) {
+      this.dismissCompanySearch();
+      this.companyQuery = c.company_name;
+      this.addForm.company_id = String(c.id);
+      this.addErr = '';
+    },
+    toggleNewCompany() {
+      const adding = this.addForm.company_id !== 'new';
+      this.dismissCompanySearch();
+      this.companyQuery = '';
+      this.addForm.company_id = adding ? 'new' : '';
+      this.addErr = this.leadError = '';
+      if (!adding) this.$nextTick(() => this.$refs.companySearch.focus());
+    },
     loading: false,
     loadError: '',
     saving: false,
@@ -1335,20 +1413,12 @@ function newInquiryUi() {
       this.loading = true;
       this.loadError = '';
       try {
-        const [inq, cos] = await Promise.all([
-          this.apiInq('list', {}),
-          this.apiCo('list', {}),
-        ]);
+        const inq = await this.apiInq('list', {});
         if (!inq.ok) {
           this.loadError = inq.message || 'Could not load inquiries.';
           this.rows = [];
         } else {
           this.rows = (inq.data || []).map(r => this.mapListRow(r));
-        }
-        if (cos.ok) {
-          this.companies = (cos.data || []).map(c => this.mapCompanyList(c));
-        } else if (!this.loadError) {
-          this.loadError = cos.message || 'Could not load companies.';
         }
       } catch (e) {
         this.loadError = 'Could not load inquiries.';
@@ -1831,8 +1901,7 @@ function newInquiryUi() {
           return;
         }
         this.companies.unshift(this.mapCompanyList(result.company));
-        await this.$nextTick();
-        this.addForm.company_id = String(result.id);
+        this.selectCompany(result.company);
         this.addErr = '';
         this.toast('Lead added');
       } catch {
@@ -1860,19 +1929,11 @@ function newInquiryUi() {
       };
       this.addErr = '';
       this.addOpen = true;
-      // Refresh company list so the dropdown has current Sales Team names.
-      try {
-        const cos = await this.apiCo('list', {});
-        if (cos.ok) {
-          this.companies = (cos.data || []).map(c => this.mapCompanyList(c));
-        } else if (!this.companies.length) {
-          this.addErr = cos.message || 'Could not load companies.';
-        }
-      } catch (_) {
-        if (!this.companies.length) this.addErr = 'Could not load companies.';
-      }
+      this.dismissCompanySearch();
+      this.companyQuery = '';
+      this.$nextTick(() => this.$refs.companySearch.focus());
     },
-    closeAddInquiry() { this.addOpen = false; this.addErr = ''; },
+    closeAddInquiry() { this.dismissCompanySearch(); this.addOpen = false; this.addErr = ''; },
     async saveAddInquiry() {
       if (this.saving) return;
       this.addErr = '';

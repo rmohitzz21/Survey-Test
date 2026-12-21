@@ -13,9 +13,14 @@
         <span><b x-text="summary.freelancers"></b>Freelancers</span>
       </div>
 
+      <div x-show="personalLeads" class="lead-summary" aria-live="polite">
+        <span>Leads I shared <b x-text="loading || loadError || !leadRange ? '—' : sharedCount"></b></span>
+        <span x-show="!loading && !loadError && leadRange && sharedCount"
+              x-text="filters.name.trim() ? leadMatches + ' matching' : 'Showing your latest lead in this period'"></span>
+      </div>
       <div class="reg-toolbar">
         <div class="reg-controls" :class="{'reg-vendors': vendorMode}">
-          <div class="reg-choice reg-month">
+          <div class="reg-choice reg-month" x-show="vendorMode">
             <svg aria-hidden="true"><use href="#icon-calendar"/></svg>
             <select x-model="filters.month" aria-label="Month created">
               <option value="">All months</option>
@@ -26,13 +31,29 @@
             <span class="reg-count" aria-live="polite" x-text="filteredRows.length" title="Matching records"></span>
             <svg aria-hidden="true"><use href="#icon-chevron-down"/></svg>
           </div>
+          <div class="reg-choice lead-period" x-show="!vendorMode">
+            <select x-model="filters.period" aria-label="Lead creation period">
+              <option value="">All time</option>
+              <option value="today">Today</option>
+              <option value="yesterday">Yesterday</option>
+              <option value="day">Specific day</option>
+              <option value="month">Monthly</option>
+              <option value="custom">Custom range</option>
+            </select>
+            <svg aria-hidden="true"><use href="#icon-chevron-down"/></svg>
+          </div>
+          <label class="lead-date" x-show="!vendorMode && filters.period==='month'">Month<input type="month" x-model="filters.leadMonth"></label>
+          <label class="lead-date" x-show="!vendorMode && ['day','custom'].includes(filters.period)">
+            <span x-text="filters.period==='day' ? 'Date' : 'From'"></span><input type="date" x-model="filters.from">
+          </label>
+          <label class="lead-date" x-show="!vendorMode && filters.period==='custom'">To<input type="date" x-model="filters.to" :min="filters.from"></label>
           <div class="reg-search">
             <svg aria-hidden="true"><use href="#icon-search"/></svg>
             <input type="search" x-model="filters.name"
-                   :aria-label="vendorMode ? 'Search vendors by company, contact, email, country or website' : 'Search by company or contact name'"
-                   :placeholder="vendorMode ? 'Search vendors by name, email, country or website…' : 'Search company or contact name…'">
+                   :aria-label="vendorMode ? 'Search vendors by company, contact, email, country or website' : (personalLeads ? 'Search my leads by email or domain' : 'Search company, contact, email or domain')"
+                   :placeholder="vendorMode ? 'Search vendors by name, email, country or website…' : (personalLeads ? 'Email or @surveypacific.com' : 'Company, contact, email or @domain…')">
           </div>
-          <div class="reg-choice">
+          <div class="reg-choice" x-show="!personalLeads">
             <select x-model="filters.creator" aria-label="Created by and record count">
               <option value="">All creators</option>
               <template x-for="c in creatorCounts" :key="c.id">
@@ -41,7 +62,7 @@
             </select>
             <svg aria-hidden="true"><use href="#icon-chevron-down"/></svg>
           </div>
-          <div class="reg-choice" x-show="!vendorMode">
+          <div class="reg-choice" x-show="!vendorMode && !personalLeads">
             <select x-model="filters.result" aria-label="Email result">
               <option value="">All results</option>
               <template x-for="r in emailResultOptions" :key="r.id">
@@ -51,11 +72,12 @@
             <svg aria-hidden="true"><use href="#icon-chevron-down"/></svg>
           </div>
           <div class="reg-reset"><button type="button" @click="resetFilters()">Reset</button></div>
+          <small x-show="!vendorMode && !leadRange" role="alert">Choose a valid date or range.</small>
         </div>
       </div>
 
       <!-- Table wrap (register-scroll Excel look) -->
-      <div class="cr-table-wrap sp-hscroll overflow-x-auto">
+      <div x-ref="leadTable" class="cr-table-wrap sp-hscroll overflow-x-auto">
         <table class="cr-table">
           <thead>
             <tr>
@@ -89,15 +111,42 @@
               </tr>
             </template>
             <tr x-show="filteredRows.length===0">
-              <td colspan="4" class="cr-empty" x-text="loading ? 'Loading…' : (loadError || (registerRows.length ? 'No records match these filters.' : (vendorMode ? 'No vendors yet. Use Add Vendor to create one.' : 'No companies yet. Use Add Lead to create one.')))"></td>
+              <td colspan="4" class="cr-empty" x-text="loading ? 'Loading…' : (loadError || (personalLeads ? (filters.name.trim() ? 'No matches. Enter a full email or @domain.com.' : 'No leads shared in this period.') : ((!vendorMode || registerRows.length) ? 'No records match these filters.' : (vendorMode ? 'No vendors yet. Use Add Vendor to create one.' : 'No companies yet. Use Add Lead to create one.'))))"></td>
             </tr>
           </tbody>
         </table>
       </div>
 
+      <nav class="lead-pages" x-show="!vendorMode && !loadError && leadMatches > 0" aria-label="Lead pages">
+        <span aria-live="polite" x-text="(1 + (leadPage-1)*pageSize) + ' - ' + Math.min(leadPage*pageSize,leadMatches) + ' of ' + leadMatches.toLocaleString()"></span>
+        <div x-show="leadPages > 1">
+          <button type="button" :disabled="loading || leadPage <= 1" @click="goToPage(leadPage-1)">Previous</button>
+          <label>Page <input type="number" min="1" :max="leadPages" :value="leadPage" :disabled="loading"
+            @change="goToPage($event.target.value); $event.target.value=leadPage" @keydown.enter.prevent="$event.target.blur()">
+            of <span x-text="leadPages"></span></label>
+          <button type="button" :disabled="loading || leadPage >= leadPages" @click="goToPage(leadPage+1)">Next</button>
+        </div>
+      </nav>
+
       <style>
+        .lead-pages,.lead-pages>div{display:flex;flex-wrap:wrap;align-items:center;gap:10px}
+        .lead-pages{justify-content:space-between;margin:12px 0;font-size:13px;color:var(--register-text,#172c43)}
+        .lead-pages :is(button,input){border:1px solid var(--register-line,#d6dde6);border-radius:6px;background:var(--register-surface,#fff);padding:6px 9px;color:inherit}
+        .lead-pages input{width:64px;text-align:center;padding-inline:3px}
+        .lead-pages button:disabled{opacity:.45;cursor:default}
+        .lead-pages button:enabled:hover{border-color:currentColor}
         /* Exact tokens from Inquiry Register company view */
 
+        .lead-summary,.lead-summary>span,.reg-controls .lead-date{display:flex;align-items:center;gap:8px}
+        .lead-summary{flex-wrap:wrap;gap:6px 16px;margin-bottom:10px;color:var(--register-muted,#52667a);font-size:12px}
+        .lead-summary>span:first-child{font-size:14px;font-weight:600;color:var(--register-text,#172c43)}
+        .lead-summary b{padding:2px 9px;border-radius:20px;background:var(--register-surface,#fff);border:1px solid var(--register-line,#d6dde6);font-variant-numeric:tabular-nums}
+        .reg-controls .lead-date{font-size:12px;font-weight:600;color:var(--reg-muted);min-width:0}
+        .reg-controls .lead-date input{padding:0 8px;width:auto;max-width:100%;color-scheme:inherit}
+        @container (max-width:560px){
+          .reg-controls .lead-date{flex-direction:column;align-items:stretch;gap:4px}
+          .reg-controls .lead-period{grid-column:1/-1}
+        }
         .cr-summary{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:1px;background:var(--register-line,#e2e8ef);border:1px solid var(--register-line,#e2e8ef);border-radius:12px;overflow:hidden;margin-bottom:18px}
         .cr-summary>span{display:flex;align-items:center;flex-wrap:wrap;gap:10px;padding:16px 18px;font-size:13px;color:var(--register-muted,#52667a);background:var(--register-surface,#fff)}
         .cr-summary b{font-size:24px;font-weight:600;line-height:1;color:var(--register-text,#172c43);font-variant-numeric:tabular-nums}
@@ -566,7 +615,9 @@ function salesTeamUi() {
     loading: false,
     loadError: '',
     saving: false,
-    filters: { name: '', creator: '', result: '', month: '' },
+    filters: { name: '', creator: '', result: '', month: '', period:'', from:'', to:'', leadMonth:'' },
+    leadPage: 1, leadPages: 1, pageSize: 25, leadMatches: 0, leadCreators: [],
+    sharedCount: 0, requestId: 0, searchTimer: null, lastLeadQuery: null,
     serviceGroups: SERVICE_GROUPS,
     serviceSearch: '',
     get matchingServices() {
@@ -597,9 +648,25 @@ function salesTeamUi() {
     },
 
     init() {
+      this.resetFilters();
+      this.$watch('filters', () => {
+        if (this.view !== 'sales_team') return;
+        if (this.lastLeadQuery === JSON.stringify(this.filters)) return;
+        this.lastLeadQuery = null;
+        this.leadPage = 1;
+        this.leadMatches = 0;
+        clearTimeout(this.searchTimer);
+        this.requestId++;
+        this.rows = [];
+        this.loading = true;
+        this.searchTimer = setTimeout(() => this.reload(), 250);
+      });
       this.$watch('servicePickerOpen', open => { if (!open) this.serviceSearch = ''; });
       // Parent spApp exposes `view` on the Alpine scope chain (not $root — that is the DOM node).
       this.$watch('view', page => {
+        clearTimeout(this.searchTimer);
+        this.requestId++;
+        this.rows = [];
         this.addOpen = this.detailsOpen = this.resultOpen = false;
         if (page === 'sales_team' || page === 'vendors') {
           this.resetFilters();
@@ -610,6 +677,25 @@ function salesTeamUi() {
     },
 
     get vendorMode() { return this.view === 'vendors'; },
+    get personalLeads() { return this.view === 'sales_team' && !this.isAdmin; },
+    get leadRange() {
+      const f = this.filters;
+      if (!f.period) return {from:'', to:''};
+      if (f.period === 'today') return {from:this.todayStr, to:this.todayStr};
+      if (f.period === 'yesterday') {
+        const day = new Date(this.todayStr + 'T00:00:00Z');
+        day.setUTCDate(day.getUTCDate()-1);
+        const date = day.toISOString().slice(0,10);
+        return {from:date, to:date};
+      }
+      if (f.period === 'month') {
+        if (!f.leadMonth) return null;
+        const [y,m] = f.leadMonth.split('-').map(Number);
+        return {from:f.leadMonth+'-01', to:new Date(Date.UTC(y,m,0)).toISOString().slice(0,10)};
+      }
+      const to = f.period === 'day' ? f.from : f.to;
+      return f.from && to && f.from <= to ? {from:f.from, to} : null;
+    },
     get registerRows() {
       return this.vendorMode
         ? this.rows.filter(r => r.role === 'Vendor' || r.role === 'Freelancer' || r.alsoVendor)
@@ -647,17 +733,15 @@ function salesTeamUi() {
       const f = this.filters;
       const name = f.name.trim().toLowerCase();
       return this.registerRows.filter(r => {
-        if (name) {
-          const fields = [r.company, r.person];
-          if (this.vendorMode) fields.push(r.email, r.secondaryEmail, r.country, r.website);
-          if (!fields.some(value => (value || '').toLowerCase().includes(name))) return false;
-        }
+        if (name && ![r.company, r.person, r.email, r.secondaryEmail, r.country, r.website]
+            .some(value => (value || '').toLowerCase().includes(name))) return false;
         if (f.result && r.result !== f.result) return false;
         if (f.month && r.month !== f.month) return false;
         return true;
       });
     },
     get creatorCounts() {
+      if (!this.vendorMode) return this.leadCreators;
       const counts = new Map();
       for (const row of this.registerRows) {
         const id = row.creatorId;
@@ -667,6 +751,7 @@ function salesTeamUi() {
       return [...counts.values()].sort((a,b) => b.count - a.count || a.name.localeCompare(b.name));
     },
     get filteredRows() {
+      if (!this.vendorMode) return this.rows;
       const id = this.filters.creator;
       return id ? this.creatorRows.filter(row => row.creatorId === id) : this.creatorRows;
     },
@@ -759,26 +844,64 @@ function salesTeamUi() {
       row.notes = c.notes || '';
       return row;
     },
-    async reload() {
+    async goToPage(value) {
+      const page = Math.max(1, Math.min(this.leadPages, Math.trunc(Number(value)) || 1));
+      if (this.loading || page === this.leadPage) return;
+      await this.reload(page);
+      const table = this.$refs.leadTable;
+      if (table) {
+        table.scrollTop = 0;
+        if (table.getBoundingClientRect().top < 0) table.scrollIntoView({block:'start'});
+      }
+    },
+    async reload(page = this.leadPage) {
+      clearTimeout(this.searchTimer);
+      const seq = ++this.requestId;
+      const personal = this.personalLeads;
+      const vendor = this.vendorMode;
+      this.lastLeadQuery = !vendor ? JSON.stringify(this.filters) : null;
       this.loading = true;
       this.loadError = '';
       try {
-        const d = await this.api('list', {});
+        if (!vendor && !this.leadRange) {
+          this.sharedCount = 0;
+          this.rows = [];
+          return;
+        }
+        const d = vendor
+          ? await this.api('list', {role:'vendor_register'})
+          : await this.api(personal ? 'my_leads' : 'lead_page', {
+              page, email:this.filters.name.trim(), ...this.leadRange,
+              creator:this.filters.creator, result:this.filters.result
+            });
+        if (seq !== this.requestId) return;
         if (!d.ok) {
           this.loadError = d.message || 'Could not load companies.';
           this.rows = [];
           return;
         }
-        this.rows = (d.data || []).map(c => this.mapListRow(c));
+        this.sharedCount = personal ? d.data.total : 0;
+        if (!vendor) {
+          this.leadPage = d.data.page;
+          this.leadPages = d.data.pages;
+          this.pageSize = d.data.size;
+          this.leadMatches = d.data.matches;
+          this.leadCreators = d.data.creators || [];
+        }
+        this.rows = (vendor ? d.data : d.data.rows).map(c => this.mapListRow(c));
       } catch (e) {
+        if (seq !== this.requestId) return;
         this.loadError = 'Could not load companies.';
         this.rows = [];
       } finally {
-        this.loading = false;
+        if (seq === this.requestId) this.loading = false;
       }
     },
     resetFilters() {
-      this.filters = { name: '', creator: '', result: '', month: '' };
+      this.leadPage = 1;
+      this.lastLeadQuery = null;
+      const today = this.todayStr || '';
+      this.filters = { name: '', creator: '', result: '', month: '', period:'', from:today, to:today, leadMonth:today.slice(0,7) };
     },
     resultLabel(id) { return RESULT_LABELS[id] || id || 'Not Emailed'; },
     resultTone(id) {
@@ -816,6 +939,7 @@ function salesTeamUi() {
         const row = this.rows.find(r => r.id === this.resultForm.id);
         if (row) row.result = d.outreach_result;
         this.resultOpen = false;
+        if (this.filters.result) await this.reload();
         this.toast('Email result updated');
       } finally {
         this.saving = false;
@@ -1018,6 +1142,7 @@ function salesTeamUi() {
         }
         const id = d.id || this.editingId;
         const uploaded = !this.addForm.pendingFiles.length || (id && await this.uploadPendingFiles(id).catch(() => false));
+        if (!wasEdit && !this.vendorMode) this.resetFilters();
         await this.reload();
         this.closeAddRecord();
         if (uploaded) this.toast(wasEdit ? 'Record updated' : 'Record added');

@@ -4,7 +4,7 @@
         <div class="text-[22px] font-bold text-[#172B3A] tracking-[-0.3px]"
              x-text="'Welcome' + (currentUser ? (', ' + currentUser.split(' ')[0]) : '')"></div>
         <p class="text-[13px] text-[#667085] mt-1 max-w-[560px]">
-          Open a card to view leads, inquiries, projects or internal tasks.
+          <?= is_admin() ? 'Totals across all users.' : 'These totals include only records you created.' ?>
         </p>
       </div>
 

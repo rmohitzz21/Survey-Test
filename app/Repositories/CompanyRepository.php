@@ -71,15 +71,109 @@ final class CompanyRepository
         return $row ?: null;
     }
 
-    /**
-     * @param list<int>|null $accountIds restrict to creator/handler in this set (null = all)
-     * @return list<array<string,mixed>>
-     */
+    /** Minimal matches for the shared inquiry picker. Prefer an exact email or name. */
+    public function searchForInquiry(string $query): array
+    {
+        $query = trim($query);
+        if (mb_strlen($query) < 2 || mb_strlen($query) > 150) return [];
+        $stmt = $this->pdo->prepare(
+            "SELECT c.id, c.company_name,
+                    COALESCE(MAX(CASE WHEN LOWER(e.email)=LOWER(?) THEN e.email END),
+                             MIN(CASE WHEN INSTR(LOWER(e.email),LOWER(?))>0 THEN e.email END),
+                             MIN(CASE WHEN e.sort_order=0 THEN e.email END)) AS email
+             FROM companies c LEFT JOIN company_emails e ON e.company_id=c.id
+             WHERE INSTR(LOWER(c.company_name),LOWER(?))>0 OR INSTR(LOWER(c.website),LOWER(?))>0
+                OR INSTR(LOWER(e.email),LOWER(?))>0
+             GROUP BY c.id,c.company_name
+             ORDER BY MAX(CASE WHEN LOWER(e.email)=LOWER(?) THEN 1 ELSE 0 END) DESC,
+                      CASE WHEN LOWER(c.company_name)=LOWER(?) THEN 0
+                           WHEN INSTR(LOWER(c.company_name),LOWER(?))=1 THEN 1 ELSE 2 END,
+                      c.company_name,c.id LIMIT 10"
+        );
+        $stmt->execute(array_fill(0, 8, $query));
+        return $stmt->fetchAll(PDO::FETCH_ASSOC);
+    }
+
+    /** A null creator is reserved for administrators. */
+    public function leadPage(?int $creator, array $filters, int $requestedPage): array
+    {
+        $where = ['1=1'];
+        $params = [];
+        $counts = [];
+        $shared = 0;
+        $query = $filters['email'];
+        $latest = $creator !== null && $query === '';
+        foreach (['from' => '>=', 'to' => '<='] as $key => $op) {
+            if ($filters[$key] !== '') {
+                $where[] = "c.created_at $op ?";
+                $params[] = $filters[$key] . ($key === 'from' ? ' 00:00:00' : ' 23:59:59.999999');
+            }
+        }
+        if ($creator !== null) {
+            $where[] = "c.created_by_account_id = ? AND c.contact_role = 'Client'";
+            $params[] = $creator;
+            $count = $this->pdo->prepare('SELECT COUNT(*) FROM companies c WHERE ' . implode(' AND ', $where));
+            $count->execute($params);
+            $shared = (int)$count->fetchColumn();
+        } elseif ($filters['result'] !== '') {
+            $where[] = 'c.outreach_result = ?';
+            $params[] = $filters['result'];
+        }
+        if ($query !== '') {
+            if ($creator === null && !str_contains($query, '@')) {
+                $where[] = '(INSTR(LOWER(c.company_name),LOWER(?)) > 0 OR INSTR(LOWER(c.contact_person),LOWER(?)) > 0
+                    OR EXISTS (SELECT 1 FROM company_emails e WHERE e.company_id=c.id AND INSTR(LOWER(e.email),LOWER(?)) > 0))';
+                array_push($params, $query, $query, $query);
+            } elseif (filter_var(str_starts_with($query, '@') ? 'user' . $query : $query, FILTER_VALIDATE_EMAIL)) {
+                $match = str_starts_with($query, '@')
+                    ? "LOWER(SUBSTR(e.email, INSTR(e.email, '@'))) = LOWER(?)"
+                    : 'LOWER(e.email) = LOWER(?)';
+                $where[] = "EXISTS (SELECT 1 FROM company_emails e WHERE e.company_id = c.id AND $match)";
+                $params[] = $query;
+            } else {
+                $where[] = '1=0';
+            }
+        }
+        if ($creator === null) {
+            // Keep the current creator selectable even if a different filter leaves zero matches.
+            $sql = 'SELECT c.created_by_account_id AS id, ca.name, SUM(CASE WHEN '
+                . implode(' AND ', $where) . ' THEN 1 ELSE 0 END) AS matches
+                    FROM companies c LEFT JOIN accounts ca ON ca.id=c.created_by_account_id
+                    GROUP BY c.created_by_account_id, ca.name ORDER BY matches DESC, ca.name';
+            $st = $this->pdo->prepare($sql);
+            $st->execute($params);
+            $matches = 0;
+            foreach ($st->fetchAll(PDO::FETCH_ASSOC) as $row) {
+                $id = (string)$row['id'];
+                $counts[] = ['id'=>$id, 'name'=>$row['name'] ?: 'Unknown creator', 'count'=>(int)$row['matches']];
+                if ($filters['creator'] === '' || $filters['creator'] === $id) $matches += (int)$row['matches'];
+            }
+            if ($filters['creator'] !== '') {
+                $where[] = 'c.created_by_account_id = ?';
+                $params[] = $filters['creator'];
+            }
+            $shared = $matches;
+        } elseif ($latest) {
+            $matches = min(1, $shared);
+        } else {
+            $count = $this->pdo->prepare('SELECT COUNT(*) FROM companies c WHERE ' . implode(' AND ', $where));
+            $count->execute($params);
+            $matches = (int)$count->fetchColumn();
+        }
+        $size = 25;
+        $pages = max(1, (int)ceil($matches / $size));
+        $page = max(1, min($requestedPage, $pages));
+        $limit = $latest ? 1 : $size;
+        $offset = ($page - 1) * $size;
+        $rows = $matches ? $this->companyRows($where, $params, "c.created_at DESC, c.id DESC LIMIT $limit OFFSET $offset") : [];
+        return ['total'=>$shared, 'matches'=>$matches, 'page'=>$page, 'pages'=>$pages, 'size'=>$size,
+                'creators'=>$counts, 'rows'=>$rows];
+    }
+
     public function listFiltered(?array $accountIds, array $filters = []): array
     {
         $where = [];
         $params = [];
-
         if ($accountIds !== null) {
             if ($accountIds === []) {
                 return [];
@@ -93,6 +187,8 @@ final class CompanyRepository
             $role = (string)$filters['role'];
             if ($role === 'Client') {
                 $where[] = "(c.contact_role = 'Client' OR c.also_vendor = 1)";
+            } elseif ($role === 'vendor_register') {
+                $where[] = "(c.contact_role IN ('Vendor','Freelancer') OR c.also_vendor = 1)";
             } elseif ($role === 'Vendor') {
                 $where[] = "(c.contact_role = 'Vendor' OR c.also_vendor = 1)";
             } else {
@@ -124,6 +220,11 @@ final class CompanyRepository
             $params[] = $q;
         }
 
+        return $this->companyRows($where, $params, 'c.updated_at DESC, c.id DESC');
+    }
+
+    private function companyRows(array $where, array $params, string $order): array
+    {
         $sql = "SELECT c.*,
                        EXISTS (SELECT 1 FROM sales_activities v WHERE v.company_id=c.id AND v.activity_type='vendor_verified') AS vendor_verified,
                        ca.name AS created_by_name,
@@ -138,9 +239,7 @@ final class CompanyRepository
         if ($where) {
             $sql .= ' WHERE ' . implode(' AND ', $where);
         }
-        $sql .= ' ORDER BY c.updated_at DESC, c.id DESC';
-
-        $st = $this->pdo->prepare($sql);
+        $st = $this->pdo->prepare($sql . ' ORDER BY ' . $order);
         $st->execute($params);
         return $st->fetchAll(PDO::FETCH_ASSOC);
     }

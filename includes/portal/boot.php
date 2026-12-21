@@ -135,19 +135,27 @@ $journeyStats = [
     'internal_tasks' => 0,
 ];
 if ($spNeedJourneyStats) {
+    // Dashboard totals follow authorship, independent of assignments and view grants.
+    $overall = is_admin();
+    foreach (['companies', 'sales_inquiries'] as $table) {
+        try {
+            $count = $pdo->prepare("SELECT COUNT(*) FROM $table"
+                . ($overall ? '' : ' WHERE created_by_account_id = ?'));
+            $count->execute($overall ? [] : [(int)$user['id']]);
+            $journeyStats[$table] = (int)$count->fetchColumn();
+        } catch (Exception $e) { /* table may be absent pre-cutover */ }
+    }
     try {
-        $journeyStats['companies'] = (int)$pdo->query('SELECT COUNT(*) FROM companies')->fetchColumn();
-    } catch (Exception $e) { /* table may be absent pre-cutover */ }
-    try {
-        $journeyStats['sales_inquiries'] = (int)$pdo->query('SELECT COUNT(*) FROM sales_inquiries')->fetchColumn();
-    } catch (Exception $e) { /* table may be absent pre-cutover */ }
-    try {
-        $journeyStats['client_projects'] = (int)$pdo->query(
-            "SELECT COUNT(*) FROM inquiries WHERE COALESCE(NULLIF(inquiry_type, ''), 'Client Project') = 'Client Project'"
-        )->fetchColumn();
-        $journeyStats['internal_tasks'] = (int)$pdo->query(
-            "SELECT COUNT(*) FROM inquiries WHERE inquiry_type = 'Internal Usage'"
-        )->fetchColumn();
+        // The project board stores the creator's name rather than an account ID.
+        $boardCounts = $pdo->prepare(
+            "SELECT COUNT(CASE WHEN COALESCE(NULLIF(inquiry_type, ''), 'Client Project') = 'Client Project' THEN 1 END) AS client_projects,
+                    COUNT(CASE WHEN inquiry_type = 'Internal Usage' THEN 1 END) AS internal_tasks
+             FROM inquiries" . ($overall ? '' : ' WHERE created_by = ?')
+        );
+        $boardCounts->execute($overall ? [] : [$user['name']]);
+        $totals = $boardCounts->fetch(PDO::FETCH_ASSOC);
+        $journeyStats['client_projects'] = (int)$totals['client_projects'];
+        $journeyStats['internal_tasks'] = (int)$totals['internal_tasks'];
     } catch (Exception $e) { /* keep zeros */ }
 }
 
