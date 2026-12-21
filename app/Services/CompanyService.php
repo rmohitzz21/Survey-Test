@@ -68,6 +68,7 @@ final class CompanyService
                 'get', 'detail' => $this->detail($user, (int)($body['id'] ?? $_GET['id'] ?? 0)),
                 'create' => $this->create($user, $body),
                 'update' => $this->update($user, $body),
+                'verify_vendor' => $this->verifyVendor($user, (int)($body['id'] ?? 0)),
                 'set_outreach', 'outreach' => $this->setOutreach($user, $body),
                 'history' => $this->history($user, (int)($body['id'] ?? 0)),
                 'upload' => $this->upload($user, $files, $post),
@@ -92,7 +93,7 @@ final class CompanyService
             if (!$this->policy->canView($user, $row)) {
                 continue;
             }
-            $out[] = $this->presentListRow($row);
+            $out[] = $this->presentListRow($row) + ['can_verify_vendor' => $this->policy->canEdit($user, $row)];
         }
         return ServiceResult::success($out);
     }
@@ -109,7 +110,7 @@ final class CompanyService
         if (!$this->policy->canView($user, $row)) {
             return ServiceResult::fail('You do not have access to this company.', 403);
         }
-        return ServiceResult::success($this->presentDetail($row));
+        return ServiceResult::success($this->presentDetail($row) + ['can_verify_vendor' => $this->policy->canEdit($user, $row)]);
     }
 
     /** @param array<string,mixed> $body */
@@ -158,7 +159,8 @@ final class CompanyService
                 'Company record created.'
             );
             (new \App\Repositories\NotificationRepository($this->pdo))->salesEvent(
-                [$user['id']], 'New lead', $user['name'] . ' added ' . $parsed['company_name'], true
+                [$user['id']], 'New ' . ($parsed['contact_role'] === 'Client' ? 'lead' : strtolower($parsed['contact_role'])),
+                $user['name'] . ' added ' . $parsed['company_name'], true
             );
             $this->repo->commit();
         } catch (PDOException $e) {
@@ -256,6 +258,32 @@ final class CompanyService
             'code' => self::displayCode($id),
             'company' => $this->presentDetail($row),
         ], 'Company updated.');
+    }
+
+    private function verifyVendor(array $user, int $id): ServiceResult
+    {
+        if ($id < 1) return ServiceResult::fail('Invalid vendor.', 400);
+        $this->repo->begin();
+        try {
+            $this->repo->lockForVerification($id);
+            $row = $this->repo->findById($id);
+            if (!$row || (!in_array($row['contact_role'], ['Vendor', 'Freelancer'], true) && !$row['also_vendor'])) {
+                $this->repo->rollBack();
+                return ServiceResult::fail('Vendor not found.', 404);
+            }
+            if (!$this->policy->canEdit($user, $row)) {
+                $this->repo->rollBack();
+                return ServiceResult::fail('You cannot verify this vendor.', 403);
+            }
+            if (!$row['vendor_verified']) {
+                $this->repo->insertActivity('vendor_verified', $id, null, (int)$user['id'], 'Marked as verified.');
+            }
+            $this->repo->commit();
+            return ServiceResult::successFlat(['id'=>$id, 'vendor_verified'=>true]);
+        } catch (Throwable $e) {
+            $this->repo->rollBack();
+            throw $e;
+        }
     }
 
     /** @param array<string,mixed> $body */
@@ -545,6 +573,7 @@ final class CompanyService
             'id' => $id,
             'code' => self::displayCode($id),
             'contact_role' => $row['contact_role'],
+            'vendor_verified' => !empty($row['vendor_verified']),
             'also_vendor' => (int)$row['also_vendor'] === 1,
             'company_name' => $row['company_name'],
             'country' => $row['country'],
@@ -554,6 +583,7 @@ final class CompanyService
             'website' => $row['website'] ?? null,
             'primary_email' => $row['primary_email'] ?? null,
             'outreach_result' => $row['outreach_result'],
+            'created_by_account_id' => (int)$row['created_by_account_id'],
             'handled_by_name' => $row['handled_by_name'] ?? null,
             'created_by_name' => $row['created_by_name'] ?? null,
             'created_at' => $row['created_at'],
@@ -572,6 +602,7 @@ final class CompanyService
             'id' => $id,
             'code' => self::displayCode($id),
             'contact_role' => $row['contact_role'],
+            'vendor_verified' => !empty($row['vendor_verified']),
             'also_vendor' => (int)$row['also_vendor'] === 1,
             'company_name' => $row['company_name'],
             'country' => $row['country'],

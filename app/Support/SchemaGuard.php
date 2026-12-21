@@ -58,6 +58,7 @@ final class SchemaGuard
      */
     public static function once(string $key, ?\PDO $pdo, callable $migrate): void
     {
+        if (defined('SP_DB_FROZEN')) return;
         if (isset(self::$done[$key])) {
             return;
         }

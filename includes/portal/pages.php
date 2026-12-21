@@ -104,6 +104,15 @@ if (!function_exists('sp_portal_pages')) {
                 'modals' => ['shell'],
                 'boot' => ['inquiries' => false, 'followups_all' => false, 'client_names' => false],
             ],
+            'vendors' => [
+                'href'  => 'vendors.php',
+                'view'  => 'sales-team.php',
+                'title' => 'Vendor Register',
+                'group' => 'work',
+                'staff_only' => true,
+                'modals' => ['shell'],
+                'boot' => ['inquiries' => false, 'followups_all' => false, 'client_names' => false],
+            ],
             'new_inquiry' => [
                 'href'  => 'new-inquiry.php',
                 'view'  => 'new-inquiry.php',

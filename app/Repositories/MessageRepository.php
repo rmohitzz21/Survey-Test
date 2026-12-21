@@ -218,6 +218,7 @@ final class MessageRepository
 
     public function markRead(int $fromId, int $toId): void
     {
+        if (defined('SP_DB_FROZEN')) return;
         $this->pdo->prepare(
             'UPDATE messages SET is_read=1 WHERE sender_id=? AND receiver_id=? AND is_read=0'
         )->execute([$fromId, $toId]);
@@ -432,6 +433,7 @@ final class MessageRepository
 
     public function markGroupRead(int $groupId, int $accountId): void
     {
+        if (defined('SP_DB_FROZEN')) return;
         $max = $this->pdo->prepare('SELECT COALESCE(MAX(id),0) FROM group_messages WHERE group_id=?');
         $max->execute([$groupId]);
         $lastId = (int)$max->fetchColumn();

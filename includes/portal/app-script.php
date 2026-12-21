@@ -75,7 +75,7 @@ function spApp() {
       teams:'team', leave:'team', warnings:'team', approvals:'team'
     },
     statFilter: '',
-    // Add Project | Add Internal Task (same page; scopes list + stats)
+    // Launch Project | Internal Task (same page; scopes list + stats)
     dashBoard: 'client', // 'client' | 'internal'
     // false on Dashboard home (index.php); true when ?board=client|internal
     boardActive: false,
@@ -508,6 +508,7 @@ function spApp() {
       const poll = async () => {
         try {
           const d = await fetch('api/ping.php').then(r=>r.json());
+          if (typeof d.frozen === 'boolean') window.spSetFrozen(d.frozen);
           if (d.csrf) window.__spCsrf = d.csrf;
           if (!d.ok) return;
           this.onlineIds = (d.onlineIds || []).map(Number);
@@ -809,7 +810,7 @@ function spApp() {
       return this.employeeFilterNames;
     },
 
-    /** Distinct client names on the active board (for Add Project filter). */
+    /** Distinct client names on the active board (for Launch Project filter). */
     get clientFilterNames() {
       const names = [];
       const seen = new Set();
@@ -827,9 +828,9 @@ function spApp() {
     get viewTitle() {
       if (this.view === 'dashboard' && !this.boardActive) return 'Dashboard';
       if ((this.view === 'dashboard' && this.boardActive) || this.view === 'inquiries') {
-        return this.dashBoard === 'internal' ? 'Add Internal Task' : 'Add Project';
+        return this.dashBoard === 'internal' ? 'Internal Task' : 'Launch Project';
       }
-      return {dashboard:'Dashboard',tasks:'My Tasks',approvals:'User Management',reminders:'Reminders',reports:'Reports',messages:'Chat',attendance:'Attendance',calendar:'Inquiry Calendar',announcements:'Announcements',leave:'Leave',warnings:'Warnings',teams:'Teams',notes:'My Diary',resources:'Company Document',sales_team:'Company Register',new_inquiry:'Inquiry Register',data:'Data'}[this.view]||'';
+      return {dashboard:'Dashboard',tasks:'My Tasks',approvals:'User Management',reminders:'Reminders',reports:'Reports',messages:'Chat',attendance:'Attendance',calendar:'Inquiry Calendar',announcements:'Announcements',leave:'Leave',warnings:'Warnings',teams:'Teams',notes:'My Diary',resources:'Company Document',sales_team:'Company Register',vendors:'Vendor Register',new_inquiry:'Inquiry Register',data:'Data'}[this.view]||'';
     },
 
     get isLaunchProjectBoard() {
@@ -838,7 +839,7 @@ function spApp() {
 
     get boardCreateLabel() {
       if (!this.boardActive || (this.view !== 'dashboard' && this.view !== 'inquiries')) return '';
-      return this.dashBoard === 'internal' ? 'Add Internal Task' : 'Add Project';
+      return this.dashBoard === 'internal' ? 'Internal Task' : 'Launch Project';
     },
 
     get boardInquiryType() {
@@ -1922,7 +1923,7 @@ function spApp() {
       if (this.addInquiryForm) this.addInquiryForm.errors = {};
     },
     /**
-     * From New Inquiry “Add Project” column: switch to Add Project board
+     * From New Inquiry “Launch Project” column: switch to Launch Project board
      * and open the create form prefilled from the sales inquiry + company.
      */
     openLaunchFromSalesInquiry(payload) {
@@ -2004,7 +2005,7 @@ function spApp() {
     openEditInquiry(inq) {
       if (!inq || !inq.id || !this.isLaunchProjectBoard) return;
       if ((inq.inquiry_type || 'Client Project') === 'Internal Usage') {
-        this.addToast('Edit is only available on Add Project.', 'info');
+        this.addToast('Edit is only available on Launch Project.', 'info');
         return;
       }
       this.editingInquiryId = inq.id;
@@ -2471,9 +2472,11 @@ function spApp() {
 
     openNotifInquiry(n) {
       // Remove from list immediately, delete from server
-      this.notifications = this.notifications.filter(x => x.id !== n.id);
-      fetch('api/notifications.php', { method:'POST', headers:spHeaders(true),
-        body: JSON.stringify({ action:'dismiss', id: n.id }) });
+      if (!window.spFrozen) {
+        this.notifications = this.notifications.filter(x => x.id !== n.id);
+        fetch('api/notifications.php', { method:'POST', headers:spHeaders(true),
+          body: JSON.stringify({ action:'dismiss', id: n.id }) });
+      }
       this.notifsOpen = false;
       this.goToInquiry(n.inquiry_id);
     },
@@ -2491,6 +2494,7 @@ function spApp() {
       } catch { /* silent bell icon just stays as-is if server unreachable */ }
     },
     async markNotifsRead() {
+      if (window.spFrozen) return;
       if (this.unreadCount === 0) return;
       this.notifications = this.notifications.map(n => ({...n, is_read: true}));
       await fetch('api/notifications.php', { method:'POST', headers:spHeaders(true), body: JSON.stringify({action:'mark_read'}) });
@@ -3275,6 +3279,7 @@ function spApp() {
       }
       this.announcements = r.data.map(a => ({ ...a, _time: this._fmtDate(a.created_at),
         _initials: a.created_by.split(' ').slice(0,2).map(w=>w[0]||'').join('').toUpperCase() }));
+      if (window.spFrozen) return;
       this.unreadAnnouncements = 0;
       await fetch('api/announcements.php', { method:'POST', headers:spHeaders(true), body: JSON.stringify({action:'markSeen'}) });
     },
@@ -3521,9 +3526,19 @@ function spApp() {
     get leaveDays() {
       const s = this.leaveForm.startDate, e = this.leaveForm.endDate;
       if (!s || !e) return 0;
-      const a = new Date(s+'T00:00:00'), b = new Date(e+'T00:00:00');
-      if (b < a) return 0;
-      return Math.round((b - a) / 86400000) + 1;
+      const a = new Date(s+'T00:00:00Z'), b = new Date(e+'T00:00:00Z');
+      if (!(b >= a)) return 0;
+      const span = (b - a) / 86400000 + 1;
+      const mondayOffset = (a.getUTCDay() + 6) % 7;
+      return span - Math.floor((span + mondayOffset) / 7);
+    },
+    get leaveDurationLabel() {
+      const {startDate, endDate} = this.leaveForm;
+      if (!startDate || !endDate) return 'Select dates to see duration';
+      if (endDate < startDate) return 'End date cannot be before start date.';
+      const days = this.leaveDays;
+      if (!days) return 'Sunday is a non-working day. Select a working day.';
+      return days + ' leave day' + (days === 1 ? '' : 's') + ' (Sundays excluded)';
     },
     get leaveUserOptions() {
       return [...new Set(this.leaves.map(r => r.name).filter(Boolean))].sort();
@@ -3595,6 +3610,7 @@ function spApp() {
         return;
       }
       if (!this.leaveForm.startDate || !this.leaveForm.endDate) { this.leaveErr = 'Start and end dates are required.'; return; }
+      if (!this.leaveDays) { this.leaveErr = 'Choose at least one working day. Sundays are excluded.'; return; }
       if (!this.leaveForm.reason.trim()) { this.leaveErr = 'Please add a reason for this leave.'; return; }
       if (this._leaveSaving) return;
       this._leaveSaving = true;

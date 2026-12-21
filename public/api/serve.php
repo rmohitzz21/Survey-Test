@@ -9,10 +9,13 @@ require_auth_json();
 // ── Shared resource (any signed-in user; filename comes from the DB) ──────────
 $resourceId = (int)($_GET['resource_id'] ?? 0);
 if ($resourceId) {
+    require_once SP_ROOT . '/includes/maintenance-library.php';
+    MaintenanceLibrary::guard('resources');
     $stmt = $pdo->prepare("SELECT filename FROM resources WHERE id=?");
     $stmt->execute([$resourceId]);
     $fn = $stmt->fetchColumn();
     if ($fn === false) { http_response_code(404); exit('Not found'); }
+    MaintenanceLibrary::guard(MaintenanceLibrary::fileKey($fn));
     $path = SP_ROOT.'/uploads/resources/'.basename($fn);
     if (!file_exists($path)) { http_response_code(404); exit('File missing'); }
     $mime = mime_content_type($path) ?: 'application/octet-stream';

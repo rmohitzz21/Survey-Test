@@ -1,5 +1,5 @@
     <!-- ── LEAVE VIEW ─────────────────────────────────────────────────────── -->
-    <div x-show="view==='leave'" x-cloak class="space-y-4">
+    <div x-show="view==='leave'" x-cloak class="space-y-4 sp-record-page">
 
       <div x-show="!isAdmin" class="bg-white rounded-[12px] border border-[#E4E7EC]" style="box-shadow:0 1px 4px rgba(7,29,43,0.04)">
         <div class="px-5 py-4 border-b border-[#E4E7EC]">
@@ -31,7 +31,7 @@
             </div>
           </div>
           <div class="text-[12px] font-semibold text-[#175CD3]"
-               x-text="leaveDays ? leaveDays+' calendar day'+(leaveDays===1?'':'s') : 'Select dates to see duration'"></div>
+               x-text="leaveDurationLabel"></div>
           <div>
             <label class="block text-[10px] font-bold uppercase tracking-[0.04em] text-[#667085] mb-1">Reason <span class="text-[#B42318]">*</span></label>
             <textarea x-model="leaveForm.reason" rows="3" placeholder="e.g. Family function, medical appointment…"
@@ -39,7 +39,7 @@
           </div>
           <p x-show="leaveErr" class="text-[12px] font-semibold text-[#B42318]" x-text="leaveErr"></p>
           <div class="flex justify-end">
-            <button type="button" @click="submitLeave()" :disabled="_leaveSaving || !leaveForm.startDate || !leaveForm.endDate || !leaveForm.reason.trim()"
+            <button type="button" @click="submitLeave()" :disabled="_leaveSaving || !leaveDays || !leaveForm.reason.trim()"
                     class="text-[12px] font-bold px-4 py-2 rounded-[8px] bg-[#1268F3] text-white hover:bg-[#0f55d6] transition-colors disabled:opacity-50 disabled:cursor-not-allowed"
                     x-text="_leaveSaving ? 'Submitting…' : 'Submit request'"></button>
           </div>
@@ -47,7 +47,7 @@
       </div>
 
       <div class="bg-white rounded-[12px] border border-[#E4E7EC]" style="box-shadow:0 1px 4px rgba(7,29,43,0.04)">
-        <div class="px-5 py-3.5 border-b border-[#E4E7EC] flex items-center justify-between gap-3 flex-wrap">
+        <div class="border-b border-[#E4E7EC] flex items-center justify-between gap-2 flex-wrap" :class="isAdmin ? 'px-5 py-3.5' : 'px-3 py-2'">
           <div class="flex items-center gap-2.5">
             <svg class="w-4 h-4 text-[#1268F3] shrink-0"><use href="#icon-calendar"/></svg>
             <span class="text-[14px] font-bold text-[#172B3A]" x-text="isAdmin ? 'Team requests' : 'My requests'"></span>
@@ -87,51 +87,58 @@
           </div>
         </div>
 
-        <div class="sp-hscroll overflow-x-auto" x-show="filteredLeaves.length>0">
-          <table class="w-full border-collapse" style="min-width:850px">
+        <div class="sp-hscroll sp-record-wrap" x-show="filteredLeaves.length>0">
+          <table class="sp-records sp-leave-rows" :class="{'sp-my-requests': !isAdmin}" aria-label="Leave requests">
             <thead>
-              <tr class="bg-[#F8FAFC]" style="border-bottom:2px solid #E4E7EC">
-                <th x-show="isAdmin" class="px-5 py-3 text-left text-[10px] font-extrabold uppercase tracking-[0.07em] text-[#98A2B3]" style="width:140px">Member</th>
-                <th class="px-5 py-3 text-left text-[10px] font-extrabold uppercase tracking-[0.07em] text-[#98A2B3]" style="width:130px">Type</th>
-                <th class="px-5 py-3 text-left text-[10px] font-extrabold uppercase tracking-[0.07em] text-[#98A2B3]" style="width:180px">Dates</th>
-                <th class="px-5 py-3 text-left text-[10px] font-extrabold uppercase tracking-[0.07em] text-[#98A2B3]" style="width:150px">Applied On</th>
-                <th class="px-5 py-3 text-left text-[10px] font-extrabold uppercase tracking-[0.07em] text-[#98A2B3]" style="width:70px">Days</th>
-                <th class="px-5 py-3 text-left text-[10px] font-extrabold uppercase tracking-[0.07em] text-[#98A2B3]">Reason</th>
-                <th class="px-5 py-3 text-left text-[10px] font-extrabold uppercase tracking-[0.07em] text-[#98A2B3]" style="width:110px">Status</th>
-                <th class="px-5 py-3 text-left text-[10px] font-extrabold uppercase tracking-[0.07em] text-[#98A2B3]" style="width:160px">Actions</th>
+              <tr>
+                <th scope="col" x-show="isAdmin">Member</th>
+                <th scope="col">Leave type</th>
+                <th scope="col">Leave dates</th>
+                <th scope="col" x-show="isAdmin">Applied on</th>
+                <th scope="col">Days</th>
+                <th scope="col" x-show="isAdmin">Reason</th>
+                <th scope="col">Status</th>
+                <th scope="col">Actions</th>
               </tr>
             </thead>
             <tbody>
               <template x-for="row in filteredLeaves" :key="row.id">
-                <tr class="group transition-colors hover:bg-[#F9FAFB]" style="border-bottom:1px solid #F2F4F7"
-                    :style="row.status==='pending'?(darkMode?'background:#241F14':'background:#FFFCF5'):''">
-                  <td x-show="isAdmin" class="px-5 py-3.5">
+                <tr>
+                  <td data-label="Member" x-show="isAdmin">
                     <div class="text-[12px] font-semibold text-[#172B3A]" x-text="row.name"></div>
                   </td>
-                  <td class="px-5 py-3.5">
-                    <div class="text-[12px] font-semibold text-[#344054]" x-text="row.leave_type || 'Casual Leave'"></div>
+                  <td data-label="Leave type">
+                    <div x-show="isAdmin" class="text-[12px] font-semibold text-[#344054]" x-text="row.leave_type || 'Casual Leave'"></div>
+                    <details x-show="!isAdmin">
+                      <summary class="cursor-pointer font-semibold" x-text="row.leave_type || 'Casual Leave'"></summary>
+                      <div class="sp-record-muted" x-text="'Applied on ' + leaveSubmittedLabel(row.created_at)"></div>
+                      <div class="whitespace-pre-line" x-text="row.reason"></div>
+                      <div x-show="row.reviewed_by" x-text="'Reviewed by ' + row.reviewed_by"></div>
+                      <div x-show="row.review_note" x-text="'Note: ' + row.review_note"></div>
+                    </details>
                   </td>
-                  <td class="px-5 py-3.5 whitespace-nowrap">
+                  <td data-label="Leave dates">
                     <div class="text-[12px] font-semibold text-[#344054]" x-text="leaveDateLabel(row)"></div>
                   </td>
-                  <td class="px-5 py-3.5 whitespace-nowrap">
-                    <div class="text-[12px] text-[#344054]" x-text="leaveSubmittedLabel(row.created_at) || '—'"></div>
+                  <td data-label="Applied on" x-show="isAdmin">
+                    <div class="text-[12px] text-[#344054]" x-text="leaveSubmittedLabel(row.created_at).replace(', ', '\n') || '—'"></div>
                   </td>
-                  <td class="px-5 py-3.5">
+                  <td data-label="Days">
                     <span class="text-[12px] font-bold text-[#172B3A] tabular-nums" x-text="leaveDaysLabel(row.days)"></span>
                   </td>
-                  <td class="px-5 py-3.5">
+                  <td data-label="Reason" x-show="isAdmin">
                     <div class="text-[12px] text-[#344054] leading-snug" x-text="row.reason"></div>
                     <div x-show="row.review_note" class="text-[10px] text-[#667085] mt-1" x-text="'Note: '+row.review_note"></div>
                   </td>
-                  <td class="px-5 py-3.5">
+                  <td data-label="Status">
                     <span class="inline-flex items-center gap-1 text-[10px] font-extrabold px-2.5 py-1 rounded-full whitespace-nowrap"
                           :class="row.status==='approved'?'bg-[#ECFDF3] text-[#16803C]':row.status==='rejected'?'bg-[#FEF3F2] text-[#B42318]':row.status==='pending'?'bg-[#FFFAEB] text-[#B54708]':'bg-[#F2F4F7] text-[#344054]'">
                       <span x-text="row.status==='approved'?'Approved':row.status==='rejected'?'Rejected':row.status==='pending'?'Pending':'Cancelled'"></span>
                     </span>
-                    <div x-show="row.reviewed_by" class="text-[10px] text-[#98A2B3] mt-1" x-text="row.reviewed_by"></div>
+                    <div x-show="isAdmin && row.reviewed_by" class="sp-record-muted mt-1" x-text="row.reviewed_by"></div>
                   </td>
-                  <td class="px-5 py-3.5">
+                  <td data-label="Actions">
+                    <span x-show="row.status!=='pending' || (!isAdmin && Number(row.account_id)!==currentUserId)" class="sp-record-muted">—</span>
                     <div class="flex items-center gap-1.5">
                       <template x-if="isAdmin && row.status==='pending'">
                         <div class="flex items-center gap-1.5">

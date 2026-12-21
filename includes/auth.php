@@ -178,7 +178,7 @@ function require_csrf(?array $body = null): void {
     if (!in_array($method, ['POST', 'PUT', 'PATCH', 'DELETE'], true)) return;
 
     // Read-only / maintenance: block every write here, the one gate they all pass.
-    sp_guard_write_frozen();
+    sp_guard_write_frozen($body);
 
     $sent = $_SERVER['HTTP_X_CSRF_TOKEN']
         ?? $_POST['csrf']

@@ -329,11 +329,11 @@ check(str_contains($inqUi, 'api/sales-inquiries.php') && str_contains($inqUi, 'a
 $portalJs = (string)file_get_contents(SP_ROOT . '/includes/portal/app-script.php');
 $nav = file_get_contents(SP_ROOT . '/includes/portal/nav.php');
 $bar = file_get_contents(SP_ROOT . '/includes/portal/_part_topbar.php');
-check(str_contains($nav, "'Add Project', 'briefcase', null, 'danger', 'client'")
-    && str_contains($nav, "'Add Internal Task', 'check-square', null, 'danger', 'internal'")
+check(str_contains($nav, "'Launch Project', 'briefcase', null, 'danger', 'client'")
+    && str_contains($nav, "'Internal Task', 'check-square', null, 'danger', 'internal'")
     && str_contains($bar, '@click="openAddInquiry()"')
     && str_contains($portalJs, "body.action = 'launch'")
-    && !str_contains($inqUi, '@click="openLaunchProjectForm(row)"'), 'separate Add Project and Add Internal Task entries');
+    && !str_contains($inqUi, '@click="openLaunchProjectForm(row)"'), 'separate Launch Project and Internal Task entries');
 check(str_contains($pages, "'sales_team'") && str_contains($pages, "'new_inquiry'"), 'pages register sales + new inquiry');
 check(preg_match("/'sales_team'[\\s\\S]*?'staff_only'\\s*=>\\s*true/", $pages) === 1, 'sales_team staff_only');
 check(preg_match("/'new_inquiry'[\\s\\S]*?'staff_only'\\s*=>\\s*true/", $pages) === 1, 'new_inquiry staff_only');

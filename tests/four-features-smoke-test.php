@@ -308,7 +308,7 @@ $app = (string)file_get_contents(SP_ROOT . '/includes/portal/app-script.php');
 check(str_contains($salesUi, 'api/companies.php') && str_contains($salesUi, '$root'), 'Sales Team API + $root');
 check(str_contains($inqUi, 'api/sales-inquiries.php') && str_contains($inqUi, 'addForm.company_id'), 'New Inquiry API + company_id');
 $topbar = file_get_contents(SP_ROOT . '/includes/portal/_part_topbar.php');
-check(str_contains($topbar, 'boardCreateLabel') && str_contains($topbar, 'openAddInquiry()') && str_contains($app, "'Add Internal Task' : 'Add Project'"), 'project and internal task board controls');
+check(str_contains($topbar, 'boardCreateLabel') && str_contains($topbar, 'openAddInquiry()') && str_contains($app, "'Internal Task' : 'Launch Project'"), 'project and internal task board controls');
 check(str_contains($app, "dashBoard: 'client'") && str_contains($app, 'Internal Usage'), 'Launch/Internal board split');
 check(str_contains($app, 'boardActive') && str_contains($app, 'journeyStats'), 'Dashboard home boardActive + journeyStats');
 $homeUi = (string)file_get_contents(SP_ROOT . '/views/home.php');

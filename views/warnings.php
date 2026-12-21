@@ -1,5 +1,5 @@
     <!-- ── WARNINGS VIEW ──────────────────────────────────────────────────── -->
-    <div x-show="view==='warnings'" x-cloak class="space-y-4">
+    <div x-show="view==='warnings'" x-cloak class="space-y-4 sp-record-page">
 
       <!-- Page header -->
       <div class="bg-white rounded-[12px] border border-[#E4E7EC] px-5 py-4"
@@ -77,25 +77,25 @@
           <svg class="w-4 h-4 text-[#B42318] shrink-0"><use href="#icon-alert-circle"/></svg>
           <span class="text-[14px] font-bold text-[#172B3A]">Salary deductions</span>
         </div>
-        <div class="sp-hscroll overflow-x-auto">
-          <table class="w-full border-collapse" style="min-width:420px">
+        <div class="sp-hscroll sp-record-wrap">
+          <table class="sp-records sp-pay-rows" aria-label="Salary deductions">
             <thead>
-              <tr class="bg-[#F8FAFC]" style="border-bottom:2px solid #E4E7EC">
-                <th class="px-5 py-3 text-left text-[10px] font-extrabold uppercase tracking-[0.07em] text-[#98A2B3]">Member</th>
-                <th class="px-5 py-3 text-left text-[10px] font-extrabold uppercase tracking-[0.07em] text-[#98A2B3]" style="width:110px">Warnings</th>
-                <th class="px-5 py-3 text-left text-[10px] font-extrabold uppercase tracking-[0.07em] text-[#98A2B3]" style="width:140px">Deduction</th>
+              <tr>
+                <th scope="col">Member</th>
+                <th scope="col">Warnings</th>
+                <th scope="col">Deduction</th>
               </tr>
             </thead>
             <tbody>
               <template x-for="s in warnSummary" :key="s.name">
-                <tr style="border-bottom:1px solid #F2F4F7">
-                  <td class="px-5 py-3.5 text-[12px] font-semibold text-[#172B3A]" x-text="s.name"></td>
-                  <td class="px-5 py-3.5">
+                <tr>
+                  <td data-label="Member" class="px-5 py-3.5 text-[12px] font-semibold text-[#172B3A]" x-text="s.name"></td>
+                  <td data-label="Warnings">
                     <span class="inline-flex items-center text-[10px] font-extrabold px-2.5 py-1 rounded-full"
                           :class="s.deduction>0 ? 'bg-[#FEF3F2] text-[#B42318]' : 'bg-[#FFFAEB] text-[#B54708]'"
                           x-text="s.count"></span>
                   </td>
-                  <td class="px-5 py-3.5 text-[12px] font-bold tabular-nums"
+                  <td data-label="Deduction" class="px-5 py-3.5 text-[12px] font-bold tabular-nums"
                       :class="s.deduction>0 ? 'text-[#B42318]' : 'text-[#98A2B3]'" x-text="'₹'+s.deduction"></td>
                 </tr>
               </template>
@@ -126,36 +126,36 @@
           </div>
         </div>
 
-        <div class="sp-hscroll overflow-x-auto" x-show="warnOpen && filteredWarnings.length>0">
-          <table class="w-full border-collapse" style="min-width:640px">
+        <div class="sp-hscroll sp-record-wrap" x-show="warnOpen && filteredWarnings.length>0">
+          <table class="sp-records sp-warnings-rows" aria-label="Warning history">
             <thead>
-              <tr class="bg-[#F8FAFC]" style="border-bottom:2px solid #E4E7EC">
-                <th x-show="isAdmin" class="px-5 py-3 text-left text-[10px] font-extrabold uppercase tracking-[0.07em] text-[#98A2B3]" style="width:140px">Member</th>
-                <th class="px-5 py-3 text-left text-[10px] font-extrabold uppercase tracking-[0.07em] text-[#98A2B3]" style="width:120px">Level</th>
-                <th class="px-5 py-3 text-left text-[10px] font-extrabold uppercase tracking-[0.07em] text-[#98A2B3]">Reason</th>
-                <th class="px-5 py-3 text-left text-[10px] font-extrabold uppercase tracking-[0.07em] text-[#98A2B3]" style="width:150px">Issued by</th>
-                <th x-show="isAdmin" class="px-5 py-3 text-left text-[10px] font-extrabold uppercase tracking-[0.07em] text-[#98A2B3]" style="width:110px">Actions</th>
+              <tr>
+                <th scope="col" x-show="isAdmin">Member</th>
+                <th scope="col">Level</th>
+                <th scope="col">Reason</th>
+                <th scope="col">Issued by</th>
+                <th scope="col" x-show="isAdmin">Actions</th>
               </tr>
             </thead>
             <tbody>
               <template x-for="row in filteredWarnings" :key="row.id">
-                <tr class="transition-colors hover:bg-[#F9FAFB]" style="border-bottom:1px solid #F2F4F7">
-                  <td x-show="isAdmin" class="px-5 py-3.5 text-[12px] font-semibold text-[#172B3A]" x-text="row.name"></td>
-                  <td class="px-5 py-3.5">
+                <tr>
+                  <td data-label="Member" x-show="isAdmin" class="px-5 py-3.5 text-[12px] font-semibold text-[#172B3A]" x-text="row.name"></td>
+                  <td data-label="Level">
                     <span class="inline-flex items-center text-[10px] font-extrabold px-2.5 py-1 rounded-full whitespace-nowrap"
                           :class="row._nth % warnStrike === 0 ? 'bg-[#FEF3F2] text-[#B42318]' : 'bg-[#FFFAEB] text-[#B54708]'"
                           x-text="warnLevelLabel(row._nth)"></span>
                   </td>
-                  <td class="px-5 py-3.5">
+                  <td data-label="Reason">
                     <div class="text-[12px] text-[#344054] leading-snug" x-text="row.reason"></div>
                     <div x-show="row._nth % warnStrike === 0" class="text-[10px] font-bold text-[#B42318] mt-1"
                          x-text="'₹'+warnAmount+' deducted from salary'"></div>
                   </td>
-                  <td class="px-5 py-3.5 whitespace-nowrap">
+                  <td data-label="Issued by">
                     <div class="text-[12px] font-semibold text-[#344054]" x-text="row.issued_by"></div>
-                    <div class="text-[10px] text-[#98A2B3] mt-0.5" x-text="leaveSubmittedLabel(row.created_at)"></div>
+                    <div class="sp-record-muted mt-0.5" x-text="leaveSubmittedLabel(row.created_at)"></div>
                   </td>
-                  <td x-show="isAdmin" class="px-5 py-3.5">
+                  <td data-label="Actions" x-show="isAdmin">
                     <button type="button" @click="revokeWarning(row)"
                             class="inline-flex items-center text-[11px] font-bold px-3 py-1.5 rounded-[8px] bg-[#F2F4F7] text-[#344054] hover:bg-[#E4E7EC] transition-colors">Withdraw</button>
                   </td>

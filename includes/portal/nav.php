@@ -130,8 +130,9 @@
     <?php $navBtn('dashboard', 'Dashboard', 'layout-dashboard'); ?>
     <?php $navBtn('sales_team', 'Add Lead', 'users'); ?>
     <?php $navBtn('new_inquiry', 'Add Inquiry', 'mail'); ?>
-    <?php $navBtn('dashboard', 'Add Project', 'briefcase', null, 'danger', 'client'); ?>
-    <?php $navBtn('dashboard', 'Add Internal Task', 'check-square', null, 'danger', 'internal'); ?>
+    <?php $navBtn('dashboard', 'Launch Project', 'briefcase', null, 'danger', 'client'); ?>
+    <?php if (isset($spPageHrefs['vendors'])) $navBtn('vendors', 'Add Vendor', 'users'); ?>
+    <?php $navBtn('dashboard', 'Internal Task', 'check-square', null, 'danger', 'internal'); ?>
     <?php $navBtn('messages', 'Chat', 'message-circle', 'unreadMessages'); ?>
     <?php if (($user['role'] ?? '') !== 'Client') $navBtn('attendance', 'Attendance', 'clock'); ?>
     <?php $navBtn('calendar', 'Calendar', 'calendar'); ?>

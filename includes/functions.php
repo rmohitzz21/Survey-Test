@@ -614,6 +614,23 @@ const LEAVE_ALL_TYPES     = ['Casual Leave', 'WFH', 'Sick Leave', 'Emergency Lea
 
 const LEAVE_NOTICE_SECONDS = 12 * 3600;
 
+/** Inclusive Monday–Saturday count. Each complete week contains one Sunday. */
+function leave_working_days(string $start, string $end): int {
+    $a = DateTimeImmutable::createFromFormat('!Y-m-d', $start);
+    $b = DateTimeImmutable::createFromFormat('!Y-m-d', $end);
+    if (!$a || !$b || $a->format('Y-m-d') !== $start || $b->format('Y-m-d') !== $end || $b < $a) {
+        return 0;
+    }
+    $span = $a->diff($b)->days + 1;
+    $sundays = intdiv($span + (int)$a->format('N') - 1, 7);
+    return $span - $sundays;
+}
+
+/** Cap old calendar-day totals without charging twice or increasing half days. */
+function leave_counted_days(array $row): float {
+    return min((float)$row['days'], leave_working_days($row['start_date'], $row['end_date']));
+}
+
 /** True when leave start (midnight IST) is at least LEAVE_NOTICE_SECONDS from $now. */
 function leave_has_notice(string $startDate, ?int $now = null): bool {
     $now = $now ?? time();

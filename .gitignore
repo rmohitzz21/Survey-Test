@@ -2,6 +2,8 @@
 .env
 .env.local
 .env.*.local
+/includes/maintain-password.php
+/docs/Software_Developer_Performance_and_*.docx
 
 # One-off credential migrates — never commit
 scripts/migrate-shalini-password.php

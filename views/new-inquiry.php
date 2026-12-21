@@ -28,20 +28,44 @@ $registerEditor = static function (string $ref, string $label, string $placehold
         <span><b x-text="summary.hold"></b>Hold</span>
       </div>
 
-      <div class="ir-filters">
-        <select x-model="filters.result" class="ir-filter ir-filter-wide">
-          <option value="">All inquiry results</option>
-          <template x-for="r in resultOptions" :key="r.id">
-            <option :value="r.id" x-text="r.name"></option>
-          </template>
-        </select>
-        <select x-model="filters.creator" aria-label="Created by" class="ir-filter ir-filter-team">
-          <option value="">All creators</option>
-          <template x-for="name in creators" :key="name">
-            <option :value="name" x-text="name"></option>
-          </template>
-        </select>
-        <button type="button" @click="resetFilters()" class="ir-reset">Reset</button>
+      <div class="reg-toolbar">
+        <div class="reg-controls">
+          <div class="reg-choice reg-month">
+            <svg aria-hidden="true"><use href="#icon-calendar"/></svg>
+            <select x-model="filters.month" aria-label="Month received">
+              <option value="">All months</option>
+              <template x-for="m in monthOptions" :key="m.v">
+                <option :value="m.v" x-text="m.l"></option>
+              </template>
+            </select>
+            <span class="reg-count" aria-live="polite" x-text="filteredRows.length" title="Matching records"></span>
+            <svg aria-hidden="true"><use href="#icon-chevron-down"/></svg>
+          </div>
+          <div class="reg-search">
+            <svg aria-hidden="true"><use href="#icon-search"/></svg>
+            <input type="search" x-model="filters.search" aria-label="Search by company or email subject"
+                   placeholder="Search company or email subject…">
+          </div>
+          <div class="reg-choice reg-results">
+            <select x-model="filters.result" aria-label="Inquiry result">
+              <option value="">All results</option>
+              <template x-for="r in resultOptions" :key="r.id">
+                <option :value="r.id" x-text="r.name"></option>
+              </template>
+            </select>
+            <svg aria-hidden="true"><use href="#icon-chevron-down"/></svg>
+          </div>
+          <div class="reg-choice">
+            <select x-model="filters.creator" aria-label="Created by">
+              <option value="">All creators</option>
+              <template x-for="name in creators" :key="name">
+                <option :value="name" x-text="name"></option>
+              </template>
+            </select>
+            <svg aria-hidden="true"><use href="#icon-chevron-down"/></svg>
+          </div>
+          <div class="reg-reset"><button type="button" @click="resetFilters()">Reset</button></div>
+        </div>
       </div>
 
       <div class="ir-table-wrap">
@@ -93,12 +117,6 @@ $registerEditor = static function (string $ref, string $label, string $placehold
         .ir-summary>span{display:flex;align-items:center;gap:14px;padding:18px 22px;font-size:13px;color:var(--register-muted, #708094)}
         .ir-summary>span+span{border-left:1px solid var(--register-line, #e8edf3)}
         .ir-summary b{font-size:24px;letter-spacing:-.8px;font-weight:600;line-height:1;color:var(--register-text, #172c43);margin:0;font-variant-numeric:tabular-nums}
-        .ir-filters{display:flex;flex-wrap:nowrap;align-items:center;gap:10px;margin:0 0 16px;overflow-x:auto;padding-bottom:2px}
-        .ir-filter{flex:0 0 auto;width:200px;min-height:40px;padding:8px 10px;font:600 14px/1.5 "Segoe UI",Arial,sans-serif;color:var(--register-text, #192c40);background:var(--register-surface, #fff);border:1px solid var(--register-line, #d6dde6);border-radius:5px;cursor:pointer}
-        .ir-filter-wide{width:220px}.ir-filter-team{width:200px}
-        .ir-filter:focus{outline:2px solid var(--register-focus, #adc2ee);outline-offset:1px}
-        .ir-reset{flex:0 0 auto;min-height:40px;padding:8px 14px;font:600 14px/1.5 "Segoe UI",Arial,sans-serif;color:var(--register-text, #192c40);background:var(--register-surface, #fff);border:1px solid var(--register-line, #d9e0e8);border-radius:6px;cursor:pointer;white-space:nowrap}
-        .ir-reset:hover{background:var(--register-raised, #f3f6fa)}
         .ir-table-wrap{border:1px solid var(--register-line, #bcc7c0);border-top:2px solid var(--register-green, #217346);border-radius:0;background:var(--register-surface, #fff)}
         .ir-table{width:100%;min-width:0;border-collapse:collapse;table-layout:auto;font-size:12px;font-family:"Segoe UI",Arial,sans-serif}
         .ir-table th{background:var(--register-raised, #edf0ed);color:var(--register-text, #253b2d);border-bottom:1px solid var(--register-line, #b8c3bb);border-right:1px solid var(--register-line, #c8d0ca);font-size:11px;font-weight:600;padding:5px 8px;line-height:16px;height:30px;white-space:normal;overflow-wrap:anywhere;text-align:left}
@@ -139,8 +157,8 @@ $registerEditor = static function (string $ref, string $label, string $placehold
         .act-row.is-latest.is-overdue .act-latest{background:#b42318;color:white;border-color:transparent}
         .ir-last-update{display:inline-flex;align-items:center;flex-wrap:nowrap;white-space:nowrap;gap:0 6px;max-width:100%}
         .ir-result{display:inline-block;font-size:12px;font-weight:600;line-height:20px;text-align:left}
-        .ir-table td[data-label="Add Project"] .ir-muted,
-        .ir-table td[data-label="Add Project"] .ir-link{display:inline-block;max-width:100%;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;vertical-align:middle}
+        .ir-table td[data-label="Launch Project"] .ir-muted,
+        .ir-table td[data-label="Launch Project"] .ir-link{display:inline-block;max-width:100%;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;vertical-align:middle}
 
         .ir-muted{color:var(--register-muted, #6a7685);font-size:13px}
         .ir-assign-cell{position:relative;max-width:150px}
@@ -303,8 +321,6 @@ $registerEditor = static function (string $ref, string $label, string $placehold
           .req-heading h3{font-size:16px}
           .req-editor{min-height:180px;max-height:40dvh;padding:10px}
           .ir-summary{grid-template-columns:1fr}
-          .ir-filters{flex-wrap:wrap}
-          .ir-filter,.ir-filter-wide,.ir-filter-team{width:auto;flex:1 1 140px}
         }
       </style>
 
@@ -981,7 +997,7 @@ function newInquiryUi() {
     loading: false,
     loadError: '',
     saving: false,
-    filters: { result: '', creator: '' },
+    filters: { search: '', result: '', creator: '', month: '' },
     serviceGroups: SERVICE_GROUPS,
     resultOptions: RESULT_OPTIONS,
     updateTypeOptions: RESULT_OPTIONS,
@@ -1049,6 +1065,12 @@ function newInquiryUi() {
       return name || '';
     },
 
+    get monthOptions() {
+      const months = new Set(this.rows.map(r => (r.received || '').slice(0, 7)).filter(v => /^\d{4}-(0[1-9]|1[0-2])$/.test(v)));
+      return [...months].sort().reverse().map(v => ({
+        v, l: new Date(v + '-01T00:00:00').toLocaleDateString('en-GB', {month:'short', year:'numeric'})
+      }));
+    },
     get creators() {
       return [...new Set(this.rows.map(row => row.created_by).filter(Boolean))].sort((a, b) => a.localeCompare(b));
     },
@@ -1059,7 +1081,10 @@ function newInquiryUi() {
     },
     get filteredRows() {
       const f = this.filters;
+      const search = f.search.trim().toLowerCase();
       return this.rows.filter(r => {
+        if (f.month && (r.received || '').slice(0, 7) !== f.month) return false;
+        if (search && ![r.company, r.subject].some(value => (value || '').toLowerCase().includes(search))) return false;
         if (f.result && this.resultDisplay(r.result) !== f.result) return false;
         if (f.creator && r.created_by !== f.creator) return false;
         return true;
@@ -1248,11 +1273,11 @@ function newInquiryUi() {
     canLaunch(row) {
       return !!(row && row.id && !row.launched_project_id);
     },
-    /** Open Add Project form prefilled from this sales inquiry (does not auto-create). */
+    /** Open Launch Project form prefilled from this sales inquiry (does not auto-create). */
     async openLaunchProjectForm(row) {
       if (!this.canLaunch(row) || this.saving) return;
       if (typeof this.openLaunchFromSalesInquiry !== 'function') {
-        this.toast('Add Project form is unavailable on this page.', 'info');
+        this.toast('Launch Project form is unavailable on this page.', 'info');
         return;
       }
       this.saving = true;
@@ -1333,7 +1358,7 @@ function newInquiryUi() {
       }
     },
 
-    resetFilters() { this.filters = { result: '', creator: '' }; },
+    resetFilters() { this.filters = { search: '', result: '', creator: '', month: '' }; },
     fmtShortDate(value) {
       const match = /^(\d{4})-(\d{2})-(\d{2})/.exec(String(value || ''));
       return match ? Number(match[3]) + '/' + Number(match[2]) : this.fmtDate(value);

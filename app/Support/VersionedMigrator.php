@@ -24,6 +24,7 @@ final class VersionedMigrator
     /** Ensure tracking table exists. */
     public function ensureTracking(): void
     {
+        if (defined('SP_DB_FROZEN')) return;
         $this->pdo->exec(
             "CREATE TABLE IF NOT EXISTS schema_migrations (
                 version     VARCHAR(120) NOT NULL,

@@ -65,7 +65,10 @@ final class AuthService
             return ServiceResult::fail('Incorrect password.');
         }
 
-        unset($_SESSION[$rk]);
+        if (defined('SP_DB_FROZEN') && sp_access_paused() && $user['role'] !== 'Master Admin') {
+            return ServiceResult::fail('Portal temporarily unavailable.', 503);
+        }
+        unset($_SESSION[$rk], $_SESSION['master_unlock'], $_SESSION['master_failures']);
         $attendance = new AttendanceService($this->repo->pdo());
         if (isset($_SESSION['user'])) $attendance->record('logout');
         session_regenerate_id(true);
@@ -79,7 +82,7 @@ final class AuthService
         ];
 
         $attendance->record('login');
-        $this->repo->touchLastSeen((int)$user['id']);
+        if (!defined('SP_DB_FROZEN')) $this->repo->touchLastSeen((int)$user['id']);
 
         return ServiceResult::successFlat([
             'name' => $user['name'],
@@ -134,7 +137,7 @@ final class AuthService
     /** Clears session user; caller redirects to login page. */
     public function logout(): void
     {
-        if (!empty($_SESSION['user']['id'])) {
+        if (!defined('SP_DB_FROZEN') && !empty($_SESSION['user']['id'])) {
             (new AttendanceService($this->repo->pdo()))->record('logout');
             $this->repo->clearLastSeen((int)$_SESSION['user']['id']);
         }

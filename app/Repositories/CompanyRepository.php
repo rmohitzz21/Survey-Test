@@ -58,6 +58,7 @@ final class CompanyRepository
     {
         $st = $this->pdo->prepare(
             "SELECT c.*,
+                    EXISTS (SELECT 1 FROM sales_activities v WHERE v.company_id=c.id AND v.activity_type='vendor_verified') AS vendor_verified,
                     ca.name AS created_by_name,
                     ha.name AS handled_by_name
              FROM companies c
@@ -124,6 +125,7 @@ final class CompanyRepository
         }
 
         $sql = "SELECT c.*,
+                       EXISTS (SELECT 1 FROM sales_activities v WHERE v.company_id=c.id AND v.activity_type='vendor_verified') AS vendor_verified,
                        ca.name AS created_by_name,
                        ha.name AS handled_by_name,
                        (SELECT e.email FROM company_emails e
@@ -319,6 +321,14 @@ final class CompanyRepository
         );
         $st->execute([$type, $companyId, $salesInquiryId, $authorId, $body, $workflow]);
         return (int)$this->pdo->lastInsertId();
+    }
+
+    public function lockForVerification(int $id): void
+    {
+        // Read verification history only after concurrent verifiers finish.
+        $stmt = $this->pdo->prepare('SELECT id FROM companies WHERE id=? FOR UPDATE');
+        $stmt->execute([$id]);
+        $stmt->closeCursor();
     }
 
     public function updateOutreach(int $companyId, string $result): void

@@ -110,7 +110,7 @@ $head = file_get_contents($root . '/includes/portal/head.php');
 strpos($head, 'assets/css/responsive.css') !== false
     ? ok('portal head.php links responsive.css')
     : bad('portal head.php does not link responsive.css');
-foreach (['public/login.php', 'public/reminder.php', 'public/manage-user.php'] as $page) {
+foreach (['public/login.php', 'public/reminder.php', 'public/maintain/manage-user.php'] as $page) {
     $src = file_get_contents($root . '/' . $page);
     strpos($src, 'assets/css/responsive.css') !== false
         ? ok("$page links responsive.css")

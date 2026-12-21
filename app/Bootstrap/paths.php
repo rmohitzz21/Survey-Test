@@ -12,6 +12,8 @@ if (defined('SP_ROOT')) {
 define('SP_ROOT', dirname(__DIR__, 2));
 define('SP_APP', SP_ROOT . DIRECTORY_SEPARATOR . 'app');
 define('SP_PUBLIC', SP_ROOT . DIRECTORY_SEPARATOR . 'public');
+require_once SP_ROOT . '/includes/access-locks.php';
+sp_access_guard('code');
 
 /**
  * Require a legacy include from project /includes.

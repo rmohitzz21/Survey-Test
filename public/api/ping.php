@@ -86,7 +86,7 @@ if (is_admin()) {
 $onlineIds = [];
 $lastSeen  = new stdClass();
 $stampPresence = static function (PDO $pdo, int $uid) use (&$onlineIds, &$lastSeen): void {
-    $pdo->prepare("UPDATE accounts SET last_seen_at=NOW() WHERE id=?")->execute([$uid]);
+    if (!defined('SP_DB_FROZEN')) $pdo->prepare("UPDATE accounts SET last_seen_at=NOW() WHERE id=?")->execute([$uid]);
     $onlineIds = array_map('intval', $pdo->query(
         "SELECT id FROM accounts WHERE last_seen_at > (NOW() - INTERVAL 2 MINUTE)"
     )->fetchAll(PDO::FETCH_COLUMN));
@@ -98,12 +98,12 @@ try {
     $stampPresence($pdo, (int)$user['id']);
 } catch (Exception $e) {
     try {
-        $pdo->exec("ALTER TABLE accounts ADD COLUMN last_seen_at TIMESTAMP NULL AFTER requested_at");
+        if (!defined('SP_DB_FROZEN')) $pdo->exec("ALTER TABLE accounts ADD COLUMN last_seen_at TIMESTAMP NULL AFTER requested_at");
         $stampPresence($pdo, (int)$user['id']);
     } catch (Exception $e2) { /* presence unavailable */ }
 }
 
-json_response(['ok'=>true,'onlineIds'=>$onlineIds,'lastSeen'=>$lastSeen,
+json_response(['ok'=>true,'frozen'=>defined('SP_DB_FROZEN'),'onlineIds'=>$onlineIds,'lastSeen'=>$lastSeen,
     'latestInquiry'=>$latestInquiry,'latestStep'=>$latestStep,'latestStepUpd'=>$latestStepUpd,
     'latestAtt'=>$latestAtt,'latestInqAtt'=>$latestInqAtt,
     'latestHistory'=>$latestHistory,'latestFollowUp'=>$latestFollowUp,'latestFuCompleted'=>$latestFuCompleted,

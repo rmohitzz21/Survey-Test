@@ -12,7 +12,14 @@ use App\Controllers\ResourceController;
 use App\Middleware\JsonApiGate;
 
 [$user, $b] = JsonApiGate::auth();
+require_once SP_ROOT . '/includes/maintenance-library.php';
+MaintenanceLibrary::guard('resources');
 $action = (string)($_POST['action'] ?? ($b['action'] ?? ($_GET['action'] ?? '')));
+if (in_array($action, ['rename', 'delete'], true)) {
+    $lookup = $pdo->prepare('SELECT filename FROM resources WHERE id=?');
+    $lookup->execute([(int)($b['id'] ?? 0)]);
+    MaintenanceLibrary::guard(MaintenanceLibrary::fileKey((string)$lookup->fetchColumn()));
+}
 
 $result = ResourceController::make($pdo)->action(
     $user,
@@ -21,4 +28,9 @@ $result = ResourceController::make($pdo)->action(
     $_FILES,
     $_POST
 );
-json_response($result->toArray(), $result->http);
+$payload = $result->toArray();
+if ($action === 'list' && $result->ok) {
+    $payload['data'] = array_values(array_filter($payload['data'],
+        static fn($row) => !MaintenanceLibrary::blocked(MaintenanceLibrary::fileKey($row['filename']))));
+}
+json_response($payload, $result->http);

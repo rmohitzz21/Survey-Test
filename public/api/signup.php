@@ -15,5 +15,6 @@ if ($_SERVER['REQUEST_METHOD'] !== 'POST') {
     json_response(['ok' => false, 'message' => 'Method not allowed'], 405);
 }
 
+sp_guard_write_frozen();
 $result = AuthController::make($pdo)->signup(get_json_body());
 json_response($result->toArray(), $result->http);

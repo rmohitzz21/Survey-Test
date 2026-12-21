@@ -15,4 +15,4 @@ if ($_SERVER['REQUEST_METHOD'] !== 'POST') {
 }
 
 $result = AuthController::make($pdo)->login(get_json_body());
-json_response($result->toArray(), $result->http);
+json_response($result->toArray() + ['recovery' => sp_access_paused()], $result->http);

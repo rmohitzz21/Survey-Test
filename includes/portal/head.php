@@ -1,6 +1,7 @@
 <!DOCTYPE html>
 <html lang="en">
 <head>
+<?php require SP_ROOT . '/includes/readonly-controls.php'; ?>
 <meta charset="UTF-8"/>
 <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover"/>
 <title><?= htmlspecialchars(($spPageMeta['title'] ?? 'Portal') . ' — Survey Pacific Work Journey', ENT_QUOTES, 'UTF-8') ?></title>

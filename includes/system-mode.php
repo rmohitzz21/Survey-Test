@@ -7,23 +7,27 @@
  * File-based, not a DB row, on purpose: it must still work when the database is
  * down, survive a half-broken deploy, and be clearable by deleting one file.
  * This is the Laravel `down` pattern. It is reached only through the Master
- * Admin login (see public/admin/system-mode.php) — there is no hidden URL token,
+ * Admin login (see public/maintain/system-mode.php) — there is no hidden URL token,
  * and nothing here deletes data or drops tables. 'live' is always reversible.
  */
 
 const SP_SYSTEM_MODES = ['live', 'read_only', 'maintenance'];
 
 function sp_system_mode_path(): string {
+    if (PHP_SAPI === 'cli' && defined('SP_TEST_MODE_PATH')) return SP_TEST_MODE_PATH;
     return dirname(__DIR__) . '/storage/system-mode.json';
 }
 
-/** Current mode record. Missing, unreadable or corrupt all fail safe to live. */
+/** Missing means live. An unreadable existing flag must not silently lift a lock. */
 function sp_system_mode(): array {
     $path = sp_system_mode_path();
     if (!is_file($path)) return ['mode' => 'live'];
-    $data = json_decode((string) @file_get_contents($path), true);
+    $file = @fopen($path, 'rb');
+    if (!$file) return ['mode' => 'read_only'];
+    $data = flock($file, LOCK_SH) ? json_decode((string)stream_get_contents($file), true) : null;
+    fclose($file);
     if (!is_array($data) || !in_array($data['mode'] ?? '', SP_SYSTEM_MODES, true)) {
-        return ['mode' => 'live']; // corrupt flag must not strand the system frozen
+        return ['mode' => 'read_only'];
     }
     return $data;
 }
@@ -66,7 +70,7 @@ function sp_system_mode_audit(string $mode, string $by, string $note): void {
         "[%s] mode=%s by=%s note=%s%s",
         date('Y-m-d H:i:s'), $mode, $by, str_replace(["\r", "\n"], ' ', $note), PHP_EOL
     );
-    $dir = dirname(__DIR__) . '/storage/logs';
+    $dir = dirname(sp_system_mode_path()) . '/logs';
     if (!is_dir($dir)) @mkdir($dir, 0700, true);
     if (is_dir($dir) && is_writable($dir)) {
         @file_put_contents($dir . '/system-mode.log', $line, FILE_APPEND | LOCK_EX);
@@ -135,34 +139,54 @@ function require_system_owner(string $loginRedirect = 'login.php'): void {
     }
 }
 
-/**
- * Block a mutating JSON request when writes are frozen. Called from
- * require_csrf(), so every API write, portal form POST and utility script routes
- * through it. The control page defines SP_MODE_CONTROL to exempt its own toggle
- * (the one write that must still work, to turn the freeze back off).
- *
- * ponytail: freezes writes app-wide via the shared CSRF gate. Any future write
- * path that skips require_csrf would also skip this — add the gate, not a second
- * guard, if one ever appears.
- */
-function sp_guard_write_frozen(): void {
-    if (defined('SP_MODE_CONTROL')) return;
-    $method = strtoupper($_SERVER['REQUEST_METHOD'] ?? 'GET');
-    if (!in_array($method, ['POST', 'PUT', 'PATCH', 'DELETE'], true)) return;
-    if (!sp_writes_frozen()) return;
+// Some screens load data via POST. Match both endpoint and action, regardless
+// of HTTP verb. Never allow a conflicting action in another input source.
+function sp_api_read_allowed(string $endpoint, string $method, array $body): bool {
+    $reads = [
+        'inquiry.php' => ['load_history'],
+        'followup.php' => ['load', 'loadAll'],
+        'companies.php' => ['list', 'detail', 'get', 'history', 'industries'],
+        'sales-inquiries.php' => ['list', 'detail', 'get', 'history'],
+        'drive.php' => ['list', 'download'],
+        'messages.php' => ['contacts', 'thread', 'groups', 'groupThread'],
+        'announcements.php' => ['list', 'download'],
+        'categories.php' => ['list'], 'holidays.php' => ['list'],
+        'leave.php' => ['list'], 'notes.php' => ['list'], 'resources.php' => ['list'],
+        'teams.php' => ['list'], 'warnings.php' => ['list'],
+    ];
+    if (!in_array($method, ['GET', 'HEAD', 'POST'], true)) return false;
+    $action = null;
+    foreach ([$body, $_POST, $_GET] as $input) {
+        if (!array_key_exists('action', $input)) continue;
+        if (!is_string($input['action']) || ($action !== null && $action !== $input['action'])) return false;
+        $action = $input['action'];
+    }
+    if ($action === null) {
+        return $method !== 'POST' && in_array($endpoint, [
+            'accounts.php', 'admin-dashboard.php', 'categories.php', 'drive.php',
+            'inquiries.php', 'notifications.php',
+        ], true);
+    }
+    return in_array($action, $reads[$endpoint] ?? [], true);
+}
 
-    $m = sp_system_mode();
-    $msg = $m['mode'] === 'maintenance'
-        ? 'The system is in maintenance mode. Changes are temporarily disabled.'
-        : 'The system is in read-only mode. Changes are temporarily disabled.';
-    json_response(['ok' => false, 'message' => $msg, 'system_mode' => $m['mode']], 423);
+function sp_guard_write_frozen(?array $body = null): void {
+    if (defined('SP_MODE_CONTROL') || !sp_writes_frozen()) return;
+    $method = strtoupper($_SERVER['REQUEST_METHOD'] ?? 'GET');
+    if (defined('SP_API_ENDPOINT')) {
+        if (sp_api_read_allowed(SP_API_ENDPOINT, $method, $body ?? [])) return;
+        json_response(['ok' => false, 'locked' => true, 'message' => 'Read-only'], 423);
+    }
+    if (!in_array($method, ['GET', 'HEAD'], true)) {
+        // A form left open before the freeze returns to its view, without a JSON error.
+        header('Location: ' . rawurlencode(basename($_SERVER['SCRIPT_NAME'])), true, 303);
+        exit;
+    }
 }
 
 /** Full-page "down for maintenance" screen for non-admin browsers, then exit. */
 function sp_render_maintenance_page(): never {
     while (ob_get_level() > 0) ob_end_clean();
-    $m = sp_system_mode();
-    $note = htmlspecialchars((string) ($m['note'] ?? ''), ENT_QUOTES, 'UTF-8');
     http_response_code(503);
     header('Content-Type: text/html; charset=UTF-8');
     header('Retry-After: 600');
@@ -174,7 +198,6 @@ function sp_render_maintenance_page(): never {
         . 'h1{font-size:18px;margin:0 0 10px}p{font-size:14px;color:#667085;line-height:1.55;margin:0 0 8px}</style></head><body>'
         . '<div class="card"><h1>We&rsquo;ll be right back</h1>'
         . '<p>The portal is temporarily down for maintenance. Please check back shortly.</p>'
-        . ($note !== '' ? '<p>' . $note . '</p>' : '')
         . '</div></body></html>';
     exit;
 }

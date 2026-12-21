@@ -49,9 +49,7 @@ final class JsonApiGate
         require_auth_json();
         $method = strtoupper($_SERVER['REQUEST_METHOD'] ?? 'GET');
         $body = ($method === 'GET') ? [] : get_json_body();
-        if ($method === 'POST') {
-            require_csrf($body);
-        }
+        self::csrfIfMutating($body);
         return [current_user(), $body, $method];
     }
 
@@ -66,9 +64,7 @@ final class JsonApiGate
         require_staff_json();
         $method = strtoupper($_SERVER['REQUEST_METHOD'] ?? 'GET');
         $body = ($method === 'GET') ? [] : get_json_body();
-        if ($method === 'POST') {
-            require_csrf($body);
-        }
+        self::csrfIfMutating($body);
         return [current_user(), $body, $method];
     }
 
@@ -77,6 +73,8 @@ final class JsonApiGate
         $method = strtoupper($_SERVER['REQUEST_METHOD'] ?? 'GET');
         if (in_array($method, ['POST', 'PUT', 'PATCH', 'DELETE'], true)) {
             require_csrf($body);
+        } else {
+            sp_guard_write_frozen($body);
         }
     }
 }

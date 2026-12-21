@@ -119,6 +119,7 @@ final class InquiryRepository
 
     public function ensureProjectCategoriesTable(): void
     {
+        if (defined('SP_DB_FROZEN')) return;
         $this->pdo->exec("CREATE TABLE IF NOT EXISTS project_categories (
             id         INT AUTO_INCREMENT PRIMARY KEY,
             name       VARCHAR(100) NOT NULL,

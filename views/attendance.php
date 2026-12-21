@@ -14,31 +14,17 @@
   <p role="alert" x-show="problem" x-text="problem"></p>
   <div class="attendance-grid">
     <table aria-label="Monthly attendance">
-      <thead><tr><th>Date</th><th>Login time</th><th>Logout time</th><th>Status</th><th>Session hours</th><th>Daily hours</th></tr></thead>
-      <template x-for="day in sheet.days" :key="day.date">
-        <tbody>
-          <template x-for="(entry,index) in day.sessions" :key="index">
-            <tr x-show="index===0 || expanded[day.date]"
-                :class="index===0 ? (day.sessions.length>1 ? 'att-summary' : 'att-single') : 'att-details'"
-                @click="if (index===0 && day.sessions.length>1) expanded[day.date]=!expanded[day.date]">
-              <th scope="row">
-                <template x-if="index===0 && day.sessions.length>1">
-                  <button type="button" :aria-expanded="String(!!expanded[day.date])">
-                    <svg width="16" height="16" viewBox="0 0 16 16" aria-hidden="true"><path d="m6 3 5 5-5 5" fill="none" stroke="currentColor" stroke-width="1.7"/></svg>
-                    <span x-text="dayLabel(day.date)"></span>
-                  </button>
-                </template>
-                <span x-show="index===0 && day.sessions.length===1" class="att-date" x-text="dayLabel(day.date)"></span>
-              </th>
-              <td x-text="entry.carried ? 'From previous day' : entry.in"></td>
-              <td x-text="entry.out || '—'" :title="entry.status==='Last seen' ? 'Last activity time, no recorded logout' : ''"></td>
-              <td><span :class="statusClass(entry)" x-text="entry.status"></span></td>
-              <td x-text="hours(entry.duration)"></td>
-              <td class="attendance-day" x-text="index===0 ? hours(day.seconds) : ''"></td>
-            </tr>
-          </template>
-        </tbody>
-      </template>
+      <thead><tr><th>Date</th><th>First login</th><th>Last logout</th><th>Daily hours</th></tr></thead>
+      <tbody>
+        <template x-for="day in sheet.days" :key="day.date">
+          <tr>
+            <th scope="row" x-text="dayLabel(day.date)"></th>
+            <td x-text="day.firstLogin || '—'"></td>
+            <td x-text="day.lastLogout || '—'"></td>
+            <td class="attendance-day" x-text="hours(day.seconds)"></td>
+          </tr>
+        </template>
+      </tbody>
     </table>
     <p x-show="!sheet.days.length && !problem" x-text="loading ? 'Loading attendance…' : 'No attendance recorded this month.'"></p>
   </div>
@@ -55,27 +41,27 @@
 .attendance-grid{overflow:auto}
 .attendance-sheet table{width:100%;text-align:left;white-space:nowrap;border-collapse:collapse;font-variant-numeric:tabular-nums}
 .attendance-sheet :is(th,td){padding:8px 12px;border-bottom:1px solid var(--edge)}
+.attendance-sheet :is(th,td)+:is(th,td){border-left:1px solid var(--edge)}
+.attendance-sheet tbody tr:last-child :is(th,td){border-bottom:0}
 .attendance-sheet thead{background:var(--head);font-size:12px}
-.att-summary{cursor:pointer}
-.att-summary:hover,.att-summary:focus-within{background:var(--head)}
-.att-summary button{display:inline-flex;align-items:center;gap:8px;font-weight:650;color:inherit;padding:3px 0}
-.att-summary button[aria-expanded=true] svg{transform:rotate(90deg)}
-.att-date{padding-left:24px}
-.att-details{color:var(--muted)}
 .attendance-sheet p{color:var(--muted);margin-top:8px;font-size:12px}
 .attendance-grid p{text-align:center;padding:24px}
-.attendance-day,.att-active,.att-missing{font-weight:650}
-.att-active{color:#10754f}.dark-mode .att-active{color:#6ce5bd}
-.att-missing,.attendance-sheet [role=alert]{color:#b45309}.dark-mode .attendance-sheet :is(.att-missing,[role=alert]){color:#ffbf72}
+.attendance-day{font-weight:650}
+.attendance-sheet [role=alert]{color:#b45309}.dark-mode .attendance-sheet [role=alert]{color:#ffbf72}
 </style>
 <script>
 function attendanceSheet() {
   return {
     month:new Date().toLocaleDateString('sv-SE',{timeZone:'Asia/Kolkata'}).slice(0,7),
     employee:'', people:[], sheet:{days:[],seconds:0}, problem:'', loading:false, serial:0, timer:null,
-    expanded:{}, sheetKey:'',
-    statusClass(entry) {
-      return {'att-active':entry.status==='Signed in','att-missing':entry.status==='Last seen'};
+    dailyRow(day) {
+      let firstLogin = null, lastLogout = null;
+      for (const session of day.sessions) {
+        if (!session.carried && (!firstLogin || session.in < firstLogin)) firstLogin = session.in;
+        // Last activity and midnight splits are not recorded logouts.
+        if (session.status === 'Signed out' && (!lastLogout || session.out > lastLogout)) lastLogout = session.out;
+      }
+      return {date:day.date, seconds:day.seconds, firstLogin, lastLogout};
     },
     init() {
       this.$watch('view', page => { if (page==='attendance') this.loadSheet(); });
@@ -101,12 +87,7 @@ function attendanceSheet() {
         if (request!==this.serial) return;
         if (!result.ok) throw new Error(result.message);
         this.people=result.people;
-        const key=result.account+'-'+result.month;
-        if (this.sheetKey!==key) {
-          this.sheetKey=key;
-          this.expanded={};
-        }
-        this.sheet=result.sheet;
+        this.sheet={seconds:result.sheet.seconds, days:result.sheet.days.map(this.dailyRow)};
         await this.$nextTick();
         if (request===this.serial) this.employee=String(result.account);
       } catch (error) {

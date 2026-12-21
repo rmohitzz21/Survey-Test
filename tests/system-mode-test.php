@@ -3,8 +3,10 @@
  * System mode self-check (no HTTP, no DB).
  * Usage: C:\xampp\php\php.exe tests/system-mode-test.php
  *
- * Snapshots the live flag, exercises the helpers, then restores it exactly.
+ * Exercise only a temporary flag and audit log, never the portal's live flag.
  */
+if (PHP_SAPI !== 'cli') exit;
+define('SP_TEST_MODE_PATH', sys_get_temp_dir() . '/sp-mode-' . bin2hex(random_bytes(10)) . '/mode.json');
 require_once dirname(__DIR__) . '/includes/system-mode.php';
 
 $fail = 0;
@@ -13,9 +15,7 @@ function bad($m){ global $fail; $fail++; echo "  FAIL $m\n"; }
 
 echo "system-mode\n";
 
-// ── snapshot so the test never changes the real state ────────────────────────
 $path = sp_system_mode_path();
-$backup = is_file($path) ? file_get_contents($path) : null;
 
 try {
     // default / live
@@ -39,17 +39,38 @@ try {
     if (sp_is_maintenance()) ok('maintenance set'); else bad('maintenance not set');
     if (sp_writes_frozen()) ok('maintenance freezes writes'); else bad('maintenance did not freeze');
 
-    // corrupt file fails safe to live
+    foreach ([
+        ['companies.php', 'POST', 'list', true],
+        ['sales-inquiries.php', 'POST', 'detail', true],
+        ['drive.php', 'POST', 'list', true],
+        ['followup.php', 'POST', 'load', true],
+        ['inquiry.php', 'POST', 'load_history', true],
+        ['messages.php', 'GET', 'thread', true],
+        ['messages.php', 'GET', 'send', false],
+        ['notes.php', 'POST', 'update', false],
+        ['accounts.php', 'POST', 'role_change', false],
+        ['signup.php', 'POST', '', false],
+        ['upload.php', 'POST', 'list', false],
+        ['drive.php', 'DELETE', 'list', false],
+    ] as [$route, $verb, $action, $expected]) {
+        if (sp_api_read_allowed($route, $verb, ['action'=>$action]) !== $expected) bad("$verb $route $action");
+    }
+    $_GET['action'] = 'delete';
+    if (sp_api_read_allowed('notes.php', 'POST', ['action'=>'list'])) bad('conflicting actions');
+    unset($_GET['action']);
+
     file_put_contents($path, '{not json');
-    if (sp_mode() === 'live') ok('corrupt flag fails safe to live'); else bad('corrupt flag did not fail safe');
+    if (sp_is_read_only()) ok('corrupt flag preserves lock'); else bad('corrupt flag enabled writes');
 
     // back to live clears everything
     sp_system_mode_set('live', 'test');
     if (!sp_writes_frozen()) ok('live clears the freeze'); else bad('live did not clear freeze');
 } finally {
-    // restore exact prior state
-    if ($backup === null) { if (is_file($path)) @unlink($path); }
-    else { file_put_contents($path, $backup); }
+    if (is_file($path)) unlink($path);
+    $dir = dirname($path);
+    if (is_file("$dir/logs/system-mode.log")) unlink("$dir/logs/system-mode.log");
+    if (is_dir("$dir/logs")) rmdir("$dir/logs");
+    if (is_dir($dir)) rmdir($dir);
 }
 
 echo $fail ? "\nFAILED ($fail)\n" : "\nPASSED\n";

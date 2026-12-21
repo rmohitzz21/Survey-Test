@@ -6,7 +6,6 @@ namespace App\Services;
 use App\Policies\LeavePolicy;
 use App\Repositories\LeaveRepository;
 use App\Support\ServiceResult;
-use DateTime;
 use PDO;
 use Throwable;
 
@@ -110,6 +109,13 @@ final class LeaveService
         if (!preg_match('/^\d{4}-\d{2}-\d{2}$/', $start) || !preg_match('/^\d{4}-\d{2}-\d{2}$/', $end)) {
             return ServiceResult::fail('Start and end dates are required.', 400);
         }
+        if ($end < $start) {
+            return ServiceResult::fail('End date cannot be before start date.', 400);
+        }
+        $days = leave_working_days($start, $end);
+        if ($days < 1) {
+            return ServiceResult::fail('Choose valid dates with at least one working day. Sundays are excluded.', 400);
+        }
         if ($reason === '') {
             return ServiceResult::fail('Please add a reason for this leave.', 400);
         }
@@ -122,11 +128,6 @@ final class LeaveService
                 ? 'Casual Leave, WFH and Sick Leave need at least 12 hours notice.'
                 : 'Less than 12 hours notice — only Emergency Leave can be requested.';
             return ServiceResult::fail($hint . ' Allowed: ' . implode(', ', $allowed) . '.', 400);
-        }
-
-        $days = $this->daysBetween($start, $end);
-        if ($days < 1) {
-            return ServiceResult::fail('End date cannot be before start date.', 400);
         }
 
         $this->repo->ensureSchema();
@@ -211,13 +212,4 @@ final class LeaveService
         return ServiceResult::success();
     }
 
-    private function daysBetween(string $start, string $end): int
-    {
-        $a = new DateTime($start);
-        $b = new DateTime($end);
-        if ($b < $a) {
-            return 0;
-        }
-        return (int)$a->diff($b)->days + 1;
-    }
 }

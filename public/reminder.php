@@ -32,6 +32,7 @@ if (is_admin()) {
 <!DOCTYPE html>
 <html lang="en">
 <head>
+<?php require SP_ROOT . '/includes/readonly-controls.php'; ?>
 <meta charset="UTF-8"/>
 <meta name="viewport" content="width=device-width, initial-scale=1.0"/>
 <title>Reminders — Survey Pacific</title>

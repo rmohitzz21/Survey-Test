@@ -2,7 +2,7 @@
 ob_start();
 require_once dirname(__DIR__) . '/app/Bootstrap/paths.php';
 require_once SP_ROOT . '/includes/auth.php';
-require_no_auth('index.php');
+if (!sp_access_paused()) require_no_auth('index.php');
 ?>
 <!DOCTYPE html>
 <html lang="en">
@@ -191,6 +191,9 @@ require_no_auth('index.php');
 
       <!-- LOGIN FORM -->
       <form x-show="mode==='login'" @submit.prevent="submitLogin" class="space-y-4">
+        <?php if (sp_access_paused()): ?>
+          <p role="status" class="text-center text-sm">The portal is paused. Only Master Admin recovery sign-in is available.</p>
+        <?php endif; ?>
         <div>
           <label class="block text-[11px] font-bold mb-1.5" style="color:var(--sp-slate)">Employee Email</label>
           <input type="email" x-model="email" placeholder="name@surveypacific.in" autocomplete="email" required
@@ -230,11 +233,13 @@ require_no_auth('index.php');
           </template>
           <template x-if="!loading"><span>Sign In</span></template>
         </button>
+        <?php if (!sp_writes_frozen() && !sp_access_paused()): ?>
         <p class="text-center text-[12px]" style="color:var(--sp-muted)">
           New employee?
           <button type="button" @click="mode='signup';error='';notice='';password='';confirm=''"
                   class="font-semibold transition-colors hover:opacity-80" style="color:#1268F3">Request access</button>
         </p>
+        <?php endif; ?>
       </form>
 
       <!-- SIGNUP FORM -->
@@ -316,7 +321,10 @@ function loginApp() {
       try {
         const res  = await fetch('api/login.php', { method:'POST', headers:{'Content-Type':'application/json'}, body: JSON.stringify({ email:this.email, password:this.password }) });
         const data = await res.json();
-        if (data.ok) { window.location.href = 'index.php'; }
+        if (data.ok) {
+          const next = new URLSearchParams(location.search).get('next') || '';
+          window.location.href = data.recovery || /\/maintain\//.test(next) ? 'maintain/' : 'index.php';
+        }
         else         { this.error = data.message; }
       } catch(e) { this.error = 'Connection error. Please try again.'; }
       this.loading = false;

@@ -20,6 +20,7 @@ final class CategoryRepository
 
     public function ensureSchemaAndSeed(): void
     {
+        if (defined('SP_DB_FROZEN')) return;
         $this->pdo->exec("CREATE TABLE IF NOT EXISTS project_categories (
             id         INT AUTO_INCREMENT PRIMARY KEY,
             parent_id  INT          NULL DEFAULT NULL,

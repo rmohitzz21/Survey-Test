@@ -12,6 +12,8 @@ use App\Controllers\HolidayController;
 use App\Middleware\JsonApiGate;
 
 [$user, $b] = JsonApiGate::staff();
+require_once SP_ROOT . '/includes/maintenance-library.php';
+MaintenanceLibrary::guard('calendar_holidays');
 $action = (string)($b['action'] ?? ($_GET['action'] ?? ''));
 $yearGet = isset($_GET['year']) ? (int)$_GET['year'] : null;
 

@@ -25,10 +25,10 @@
       <button x-cloak x-show="boardActive && (view==='dashboard' || view==='inquiries')" @click="openAddInquiry()" :title="boardCreateLabel || 'Add Inquiry'" :aria-label="boardCreateLabel || 'Add Inquiry'" class="sp-cta text-[11px] font-bold px-2.5 sm:px-3 py-1.5 rounded-[8px] bg-[#1268F3] text-white hover:bg-[#0f55d6] transition-colors flex items-center gap-1.5">
         <svg class="w-3 h-3 shrink-0"><use href="#icon-plus"/></svg><span class="sp-cta-label" x-text="boardCreateLabel || 'Add Inquiry'">Add Inquiry</span>
       </button>
-      <button x-cloak x-show="view==='sales_team'" type="button" @click="$dispatch('sp-open-add-record')" title="Add Lead"
+      <button x-cloak x-show="view==='sales_team' || view==='vendors'" type="button" @click="$dispatch('sp-open-add-record')" :title="view==='vendors' ? 'Add Vendor' : 'Add Lead'"
               class="sp-cta text-[11px] font-bold px-2.5 sm:px-3 py-1.5 rounded-[8px] text-white transition-colors flex items-center gap-1.5"
               style="background:#17324d">
-        <svg class="w-3 h-3 shrink-0"><use href="#icon-plus"/></svg><span class="sp-cta-label">Add Lead</span>
+        <svg class="w-3 h-3 shrink-0"><use href="#icon-plus"/></svg><span class="sp-cta-label" x-text="view==='vendors' ? 'Add Vendor' : 'Add Lead'"></span>
       </button>
       <button x-cloak x-show="view==='new_inquiry'" type="button" @click="$dispatch('sp-open-add-inquiry')" title="Add Inquiry"
               class="sp-cta text-[11px] font-bold px-2.5 sm:px-3 py-1.5 rounded-[8px] text-white transition-colors flex items-center gap-1.5"

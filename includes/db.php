@@ -1,5 +1,8 @@
 <?php
 require_once __DIR__ . '/env.php';
+require_once __DIR__ . '/system-mode.php';
+require_once __DIR__ . '/access-locks.php';
+sp_access_guard('database');
 sp_load_env();
 
 /**
@@ -180,6 +183,11 @@ try {
             PDO::MYSQL_ATTR_INIT_COMMAND => "SET time_zone = '+05:30'",
         ]
     );
+    // Even a read handler with an incidental write must not change portal data.
+    if (PHP_SAPI !== 'cli' && (sp_writes_frozen() || sp_access_paused())) {
+        $pdo->exec('SET SESSION TRANSACTION READ ONLY');
+        define('SP_DB_FROZEN', true);
+    }
 } catch (PDOException $e) {
     error_log('DB connection failed: ' . $e->getMessage());
     if (PHP_SAPI === 'cli' || PHP_SAPI === 'phpdbg') {

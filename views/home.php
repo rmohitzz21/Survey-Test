@@ -39,7 +39,7 @@
            style="box-shadow:0 1px 4px rgba(7,29,43,0.04)">
           <div class="flex items-center gap-2 text-[#667085] mb-3">
             <svg class="w-4 h-4 text-[#175CD3]"><use href="#icon-briefcase"/></svg>
-            <span class="text-[12px] font-bold uppercase tracking-[0.04em]">Add Project</span>
+            <span class="text-[12px] font-bold uppercase tracking-[0.04em]">Launch Project</span>
           </div>
           <div class="text-[28px] font-bold text-[#172B3A] tabular-nums leading-none" x-text="journeyStats.client_projects"></div>
           <div class="text-[12px] text-[#667085] mt-2">Client projects on board</div>
@@ -51,7 +51,7 @@
            style="box-shadow:0 1px 4px rgba(7,29,43,0.04)">
           <div class="flex items-center gap-2 text-[#667085] mb-3">
             <svg class="w-4 h-4 text-[#175CD3]"><use href="#icon-check-square"/></svg>
-            <span class="text-[12px] font-bold uppercase tracking-[0.04em]">Add Internal Task</span>
+            <span class="text-[12px] font-bold uppercase tracking-[0.04em]">Internal Task</span>
           </div>
           <div class="text-[28px] font-bold text-[#172B3A] tabular-nums leading-none" x-text="journeyStats.internal_tasks"></div>
           <div class="text-[12px] text-[#667085] mt-2">Internal tasks on board</div>

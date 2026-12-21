@@ -55,14 +55,15 @@ final class LeaveRepository
     /** @return array{entitlement:int,taken:float,pending:float,remaining:float,year:int} */
     public function summaryFor(int $accountId, int $year, int $entitlement): array
     {
-        $q = $this->pdo->prepare("SELECT
-                COALESCE(SUM(CASE WHEN status='approved' THEN days ELSE 0 END),0) AS taken,
-                COALESCE(SUM(CASE WHEN status='pending'  THEN days ELSE 0 END),0) AS pending
-            FROM leave_requests WHERE account_id=? AND YEAR(start_date)=?");
+        $q = $this->pdo->prepare("SELECT status, start_date, end_date, days
+            FROM leave_requests WHERE account_id=? AND YEAR(start_date)=? AND status IN ('approved','pending')");
         $q->execute([$accountId, $year]);
-        $row = $q->fetch(PDO::FETCH_ASSOC) ?: ['taken' => 0, 'pending' => 0];
-        $taken   = (float)$row['taken'];
-        $pending = (float)$row['pending'];
+        $totals = ['approved' => 0.0, 'pending' => 0.0];
+        while ($row = $q->fetch(PDO::FETCH_ASSOC)) {
+            $totals[$row['status']] += leave_counted_days($row);
+        }
+        $taken = $totals['approved'];
+        $pending = $totals['pending'];
         return [
             'entitlement' => $entitlement,
             'taken'       => $taken,
@@ -72,15 +73,22 @@ final class LeaveRepository
         ];
     }
 
+    private static function withWorkingDays(array $row): array
+    {
+        $row['days'] = leave_counted_days($row);
+        return $row;
+    }
+
     /** @return list<array<string,mixed>> */
     public function listAll(): array
     {
-        return $this->pdo->query(
+        $rows = $this->pdo->query(
             "SELECT r.*, COALESCE(a.name, CONCAT('User #', r.account_id)) AS name
              FROM leave_requests r
              LEFT JOIN accounts a ON a.id=r.account_id
              ORDER BY r.status='pending' DESC, r.created_at DESC"
         )->fetchAll(PDO::FETCH_ASSOC);
+        return array_map([self::class, 'withWorkingDays'], $rows);
     }
 
     public function pendingCount(): int
@@ -99,16 +107,22 @@ final class LeaveRepository
              ORDER BY r.created_at DESC"
         );
         $stmt->execute([$accountId]);
-        return $stmt->fetchAll(PDO::FETCH_ASSOC);
+        return array_map([self::class, 'withWorkingDays'], $stmt->fetchAll(PDO::FETCH_ASSOC));
     }
 
     public function hasOverlap(int $accountId, string $start, string $end): bool
     {
         $ov = $this->pdo->prepare(
-            "SELECT id FROM leave_requests WHERE account_id=? AND status IN ('pending','approved') AND start_date<=? AND end_date>=?"
+            "SELECT start_date,end_date FROM leave_requests WHERE account_id=? AND status IN ('pending','approved') AND start_date<=? AND end_date>=?"
         );
         $ov->execute([$accountId, $end, $start]);
-        return (bool)$ov->fetch();
+        // A Sunday shared by two adjacent requests is not a leave overlap.
+        while ($row = $ov->fetch(PDO::FETCH_ASSOC)) {
+            if (leave_working_days(max($start, $row['start_date']), min($end, $row['end_date'])) > 0) {
+                return true;
+            }
+        }
+        return false;
     }
 
     public function insert(int $accountId, string $type, string $start, string $end, float $days, string $reason): int
@@ -139,7 +153,7 @@ final class LeaveRepository
         );
         $stmt->execute([$id]);
         $row = $stmt->fetch(PDO::FETCH_ASSOC);
-        return $row ?: null;
+        return $row ? self::withWorkingDays($row) : null;
     }
 
     public function findAccountStatus(int $id): ?array

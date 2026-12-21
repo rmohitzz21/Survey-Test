@@ -3,7 +3,7 @@ declare(strict_types=1);
 
 // Required portal schema. Index and FK names can differ across compatible installs.
 // Preserve additional site-specific fields and indexes.
-function sp_verify_portal_schema(PDO $pdo): string
+function sp_verify_portal_schema(PDO $pdo, bool $vendorsOnly = false): string
 {
     $expected = <<<'SCHEMA'
 column	accounts	email:varchar(150):NO:NULL:
@@ -465,6 +465,13 @@ index	warnings	1:account_id
 trigger	inquiries	sp_task_after_insert:AFTER:INSERT
 trigger	inquiries	sp_task_after_update:AFTER:UPDATE
 SCHEMA;
+    if ($vendorsOnly) {
+        // The register shares the sales schema. Keep its checks identical to the full audit.
+        $vendorTables = ['companies', 'company_emails', 'company_services', 'sales_activities', 'sales_attachments'];
+        $expected = implode("\n", array_filter(explode("\n", $expected), static function ($line) use ($vendorTables) {
+            return in_array(explode("\t", $line)[1] ?? '', $vendorTables, true);
+        }));
+    }
     $sql = <<<'SQL'
 SELECT 'column' AS kind,TABLE_NAME,concat(COLUMN_NAME,':',COLUMN_TYPE,':',IS_NULLABLE,':',coalesce(COLUMN_DEFAULT,'NULL'),':',EXTRA) FROM information_schema.COLUMNS WHERE TABLE_SCHEMA=DATABASE() AND TABLE_NAME!='workflow_inquiries'
 UNION ALL SELECT 'index',TABLE_NAME,concat(NON_UNIQUE,':',GROUP_CONCAT(concat(COLUMN_NAME,ifnull(concat('/',SUB_PART),'')) ORDER BY SEQ_IN_INDEX)) FROM information_schema.STATISTICS WHERE TABLE_SCHEMA=DATABASE() GROUP BY TABLE_NAME,INDEX_NAME,NON_UNIQUE
@@ -486,6 +493,9 @@ SQL;
     foreach (array_diff($required, $tables) as $table) $missing[] = "InnoDB table $table";
     if ($missing) {
         throw new RuntimeException("Schema mismatch (" . count($missing) . "): " . implode("; ", array_slice($missing, 0, 15)));
+    }
+    if ($vendorsOnly) {
+        return 'Add Vendor ready. Contact types, unique emails, services, activity and attachment tables verified.';
     }
     if (!$pdo->query("SELECT COUNT(*) FROM information_schema.VIEWS WHERE TABLE_SCHEMA=DATABASE()
         AND TABLE_NAME='workflow_inquiries' AND SECURITY_TYPE='INVOKER'")->fetchColumn()) {

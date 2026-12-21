@@ -1,30 +1,57 @@
 <?php
-/** Sales Team — static Company Register UI (filters, Email Result modal, Add Lead). */
+/** Company Register — lead statistics, filters, outreach and lead forms. */
 ?>
     <!-- ── SALES TEAM = Company Register (aligned to Inquiry Register) ───── -->
-    <div x-show="view==='sales_team'" x-cloak class="register-view min-w-0"
+    <div x-show="view==='sales_team' || view==='vendors'" x-cloak class="register-view min-w-0"
          x-data="salesTeamUi()"
          @sp-open-add-record.window="openAddRecord()"
          style="font-family:'Segoe UI',Arial,sans-serif;color:var(--register-text, #192c40)">
 
-      <div class="cr-filters">
-        <select x-model="filters.owner" class="cr-filter">
-          <option value="">All team members</option>
-          <template x-for="m in teamMembers" :key="m"><option :value="m" x-text="m"></option></template>
-        </select>
-        <select x-model="filters.result" class="cr-filter">
-          <option value="">All results</option>
-          <template x-for="r in emailResultOptions" :key="r.id">
-            <option :value="r.id" x-text="r.name"></option>
-          </template>
-        </select>
-        <select x-model="filters.month" class="cr-filter">
-          <option value="">All months</option>
-          <template x-for="m in monthOptions" :key="m.v">
-            <option :value="m.v" x-text="m.l"></option>
-          </template>
-        </select>
-        <button type="button" @click="resetFilters()" class="cr-reset">Reset</button>
+      <div x-show="vendorMode" class="cr-summary" role="group" aria-label="Filtered vendor statistics" aria-live="polite">
+        <span><b x-text="summary.companies"></b>Total contacts</span>
+        <span><b x-text="summary.vendors"></b>Vendors</span>
+        <span><b x-text="summary.freelancers"></b>Freelancers</span>
+      </div>
+
+      <div class="reg-toolbar">
+        <div class="reg-controls" :class="{'reg-vendors': vendorMode}">
+          <div class="reg-choice reg-month">
+            <svg aria-hidden="true"><use href="#icon-calendar"/></svg>
+            <select x-model="filters.month" aria-label="Month created">
+              <option value="">All months</option>
+              <template x-for="m in monthOptions" :key="m.v">
+                <option :value="m.v" x-text="m.l"></option>
+              </template>
+            </select>
+            <span class="reg-count" aria-live="polite" x-text="filteredRows.length" title="Matching records"></span>
+            <svg aria-hidden="true"><use href="#icon-chevron-down"/></svg>
+          </div>
+          <div class="reg-search">
+            <svg aria-hidden="true"><use href="#icon-search"/></svg>
+            <input type="search" x-model="filters.name"
+                   :aria-label="vendorMode ? 'Search vendors by company, contact, email, country or website' : 'Search by company or contact name'"
+                   :placeholder="vendorMode ? 'Search vendors by name, email, country or website…' : 'Search company or contact name…'">
+          </div>
+          <div class="reg-choice">
+            <select x-model="filters.creator" aria-label="Created by and record count">
+              <option value="">All creators</option>
+              <template x-for="c in creatorCounts" :key="c.id">
+                <option :value="c.id" x-text="c.name + ' (' + c.count + ')'"></option>
+              </template>
+            </select>
+            <svg aria-hidden="true"><use href="#icon-chevron-down"/></svg>
+          </div>
+          <div class="reg-choice" x-show="!vendorMode">
+            <select x-model="filters.result" aria-label="Email result">
+              <option value="">All results</option>
+              <template x-for="r in emailResultOptions" :key="r.id">
+                <option :value="r.id" x-text="r.name"></option>
+              </template>
+            </select>
+            <svg aria-hidden="true"><use href="#icon-chevron-down"/></svg>
+          </div>
+          <div class="reg-reset"><button type="button" @click="resetFilters()">Reset</button></div>
+        </div>
       </div>
 
       <!-- Table wrap (register-scroll Excel look) -->
@@ -32,11 +59,11 @@
         <table class="cr-table">
           <thead>
             <tr>
-              <th scope="col" style="width:22%">Company Name</th>
-              <th scope="col" style="width:18%">Website URL</th>
-              <th scope="col" style="width:23%">Primary Email</th>
-              <th scope="col" style="width:23%">Secondary Email</th>
-              <th scope="col" style="width:14%">Email Result</th>
+              <th scope="col" style="width:28%">Company Name</th>
+              <th scope="col" style="width:24%">Website URL</th>
+              <th scope="col">Primary Email</th>
+              <th x-show="!vendorMode" scope="col" style="width:18%">Email Result</th>
+              <th x-show="vendorMode" scope="col" style="width:150px">Verification</th>
             </tr>
           </thead>
           <tbody>
@@ -48,14 +75,21 @@
                   <span x-show="!row.website">—</span>
                 </td>
                 <td :title="row.email" x-text="row.email || '—'"></td>
-                <td :title="row.secondaryEmail" x-text="row.secondaryEmail || '—'"></td>
-                <td>
+                <td x-show="!vendorMode">
                   <button type="button" @click="openEmailResult(row)" class="cr-result" :class="resultTone(row.result)" x-text="resultLabel(row.result)"></button>
+                </td>
+                <td x-show="vendorMode" aria-live="polite">
+                  <span x-show="row.verified" class="cr-verified">✓ Verified</span>
+                  <button type="button" x-show="!row.verified && row.canVerify" class="cr-verify"
+                          :disabled="row.verifying" @click="verifyVendor(row)"
+                          :aria-label="'Mark as Verified: ' + row.company"
+                          x-text="row.verifying ? 'Saving…' : 'Mark as Verified'"></button>
+                  <span x-show="!row.verified && !row.canVerify" class="cr-muted">Unverified</span>
                 </td>
               </tr>
             </template>
             <tr x-show="filteredRows.length===0">
-              <td colspan="5" class="cr-empty" x-text="loading ? 'Loading companies…' : (loadError || (rows.length ? 'No companies match these filters.' : 'No companies yet. Use Add Lead to create one.'))"></td>
+              <td colspan="4" class="cr-empty" x-text="loading ? 'Loading…' : (loadError || (registerRows.length ? 'No records match these filters.' : (vendorMode ? 'No vendors yet. Use Add Vendor to create one.' : 'No companies yet. Use Add Lead to create one.')))"></td>
             </tr>
           </tbody>
         </table>
@@ -64,11 +98,12 @@
       <style>
         /* Exact tokens from Inquiry Register company view */
 
-        .cr-filters{display:flex;flex-wrap:nowrap;align-items:center;gap:6px;margin:0 0 6px}
+        .cr-summary{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:1px;background:var(--register-line,#e2e8ef);border:1px solid var(--register-line,#e2e8ef);border-radius:12px;overflow:hidden;margin-bottom:18px}
+        .cr-summary>span{display:flex;align-items:center;flex-wrap:wrap;gap:10px;padding:16px 18px;font-size:13px;color:var(--register-muted,#52667a);background:var(--register-surface,#fff)}
+        .cr-summary b{font-size:24px;font-weight:600;line-height:1;color:var(--register-text,#172c43);font-variant-numeric:tabular-nums}
+        .cr-filter.cr-search{flex:1 1 250px;min-width:0;max-width:360px;cursor:text}
         .cr-filter{flex:0 0 auto;width:auto;max-width:100%;min-height:30px;padding:3px 8px;font:500 12px/1.5 "Segoe UI",Arial,sans-serif;color:var(--register-text, #192c40);background:var(--register-surface, #fff);border:1px solid var(--register-line, #d6dde6);border-radius:5px;cursor:pointer}
         .cr-filter:focus{outline:2px solid var(--register-focus, #adc2ee);outline-offset:1px}
-        .cr-reset{flex:0 0 auto;min-height:30px;padding:3px 9px;font:500 12px/1.5 "Segoe UI",Arial,sans-serif;color:var(--register-text, #192c40);background:var(--register-surface, #fff);border:1px solid var(--register-line, #d9e0e8);border-radius:6px;cursor:pointer;white-space:nowrap}
-        .cr-reset:hover{background:var(--register-raised, #f3f6fa)}
 
         .cr-table-wrap{border:1px solid var(--register-line, #bcc7c0);border-top:2px solid var(--register-green, #217346);border-radius:0;box-shadow:none;background:var(--register-surface, #fff)}
         .cr-table{width:100%;min-width:620px;border-collapse:collapse;table-layout:fixed;font-size:12px;font-family:"Segoe UI",Arial,sans-serif}
@@ -84,12 +119,19 @@
         .cr-muted{color:var(--register-muted, #98a2b3);font-size:12px;font-weight:400}
         .cr-empty{padding:28px 12px!important;text-align:center!important;color:var(--register-muted, #6a7685);white-space:normal!important}
         .cr-tone-green{color:var(--register-green, #17663b)}
+        .cr-verify,.cr-verified{display:inline-flex;align-items:center;border-radius:5px;padding:3px 9px;font:600 12px/18px "Segoe UI",Arial,sans-serif}
+        .cr-verify{background:#155bc1;color:#fff;border:0;cursor:pointer}
+        .cr-verify:hover{background:#10499d}
+        .cr-verify:disabled{opacity:.7;cursor:wait}
+        .cr-verified{background:#dcfce7;color:#166534}
+        .dark-mode .cr-verified{background:#143e34;color:#83edc0}
         .cr-tone-red{color:var(--register-red, #a3373b)}
         .cr-tone-amber{color:var(--register-amber, #8c621c)}
         .cr-tone-blue{color:var(--register-link, #245f99)}
         .cr-tone-muted{color:var(--register-muted, #6a7685)}
         @media(max-width:720px){
-          .cr-filters{flex-wrap:wrap}
+          .cr-summary>span{padding:10px 4px;gap:6px;flex-direction:column;justify-content:center;font-size:12px;text-align:center}
+          .cr-filter.cr-search{flex-basis:100%;max-width:100%}
           .cr-filter{width:auto;flex:1 1 130px}
         }
       </style>
@@ -257,11 +299,27 @@
            @keydown.escape.window="addOpen && closeAddRecord()">
         <div class="ar-dialog register-entry-dialog" @click.stop role="dialog" aria-modal="true" aria-labelledby="ar-title">
           <div class="ar-head register-entry-head">
-            <h2 id="ar-title" x-text="editingId ? 'Edit Record' : 'Add Lead'"></h2>
+            <h2 id="ar-title" x-text="editingId ? 'Edit Record' : (vendorMode ? 'Add Vendor' : 'Add Lead')"></h2>
             <button type="button" class="ar-close register-entry-close" aria-label="Close form" @click="closeAddRecord()">✕</button>
           </div>
 
           <form id="sales-record-form" class="ar-body" @submit.prevent="saveAddRecord()">
+            <template x-if="vendorMode && !editingId">
+              <div class="ar-grid ar-grid-2">
+                <label class="ar-field"><span>Contact type *</span>
+                  <select x-model="addForm.contactType" required>
+                    <option value="Vendor">Vendor</option>
+                    <option value="Freelancer">Freelance</option>
+                  </select>
+                </label>
+                <label class="ar-field"><span>Country</span>
+                  <input type="text" x-model="addForm.country" list="vendor-countries" maxlength="100" autocomplete="country-name" placeholder="Select or type a country">
+                  <datalist id="vendor-countries">
+                    <template x-for="country in countryChoices" :key="country"><option :value="country"></option></template>
+                  </datalist>
+                </label>
+              </div>
+            </template>
             <div class="ar-grid ar-grid-2">
               <label class="ar-field"><span>Company name *</span>
                 <input type="text" x-model="addForm.company" required maxlength="150" autocomplete="organization">
@@ -279,9 +337,9 @@
                 </label>
               </template>
             </div>
-            <p class="ar-hint">Each email address must be unique across all leads.</p>
+            <p class="ar-hint">Each email address must be unique across leads, vendors and freelancers.</p>
             <template x-if="editingId">
-              <div class="ar-body">
+              <div>
                 <div class="ar-grid ar-grid-3">
               <label class="ar-field"><span>Contact type</span>
                 <select x-model="addForm.contactType" required>
@@ -308,22 +366,27 @@
                 <span role="status" x-show="industryChoicesError" x-text="industryChoicesError"></span>
               </label>
                 </div>
-            <button type="button" class="ar-link" x-show="addForm.emails.length < 4" @click="addEmailField()">Add email</button>
+              </div>
+            </template>
+            <button type="button" class="ar-link" x-show="(editingId || vendorMode) && addForm.emails.length < 4" @click="addEmailField()">Add email (up to 4)</button>
 
-            <div class="ar-grid ar-grid-3">
+            <div class="ar-grid ar-grid-3" x-show="editingId">
               <label class="ar-field"><span>Contact number (optional)</span>
                 <input type="text" x-model="addForm.phone" autocomplete="tel">
               </label>
             </div>
 
-            <div class="ar-service" @click.outside="servicePickerOpen=false">
-              <button type="button" class="ar-service-btn" @click="servicePickerOpen=!servicePickerOpen">
+            <div class="ar-service" x-show="editingId || vendorMode" @click.outside="servicePickerOpen=false">
+              <button type="button" class="ar-service-btn" :aria-expanded="servicePickerOpen" @click="servicePickerOpen=!servicePickerOpen">
                 <span>Service list</span>
                 <span class="ar-service-pill" x-text="addForm.services.length ? (addForm.services.length + ' selected') : 'Select multiple'"></span>
               </button>
               <div class="ar-service-menu" x-show="servicePickerOpen" x-cloak @click.stop>
+                <input type="search" x-model="serviceSearch" aria-label="Search services" placeholder="Search services"
+                       class="cr-filter cr-search w-full mb-2" @keydown.enter.prevent>
+                <p x-show="!matchingServices.length" class="text-xs">No matching services.</p>
                 <div class="ar-service-cols">
-                  <template x-for="grp in serviceGroups" :key="grp[0]">
+                  <template x-for="grp in matchingServices" :key="grp[0]">
                     <fieldset>
                       <legend x-text="grp[0]"></legend>
                       <template x-for="svc in grp[1]" :key="svc">
@@ -338,41 +401,39 @@
               </div>
             </div>
 
-            <label class="ar-field">
+            <label class="ar-field" x-show="editingId || vendorMode">
               <span>Other services (optional, separate with commas)</span>
               <input type="text" x-model="addForm.otherServices">
             </label>
 
-            <label class="ar-check" x-show="!editingId || addForm.contactType === 'Client'">
+            <label class="ar-check" x-show="editingId && addForm.contactType === 'Client'">
               <input type="checkbox" x-model="addForm.alsoVendor">
               <span>Can also work as a vendor</span>
             </label>
 
-            <label class="ar-field"><span>Notes</span>
+            <label class="ar-field" x-show="editingId"><span>Notes</span>
               <textarea x-model="addForm.notes" rows="3"></textarea>
             </label>
 
-            <div>
-              <div class="ar-label">Attachments</div>
+            <div x-show="editingId || vendorMode">
+              <div class="ar-label" x-text="editingId ? 'Attachments' : 'Attachment (optional)'"></div>
               <label class="ar-drop">
-                <input type="file" multiple class="ar-file"
+                <input type="file" :multiple="!!editingId" class="ar-file"
                        accept=".pdf,.doc,.docx,.xls,.xlsx,.jpg,.jpeg,.png,.gif,.eml,.msg"
                        @change="onAddFiles($event)">
-                <span>Drop files here or <b>browse</b></span>
+                <span>Drop here or <b>browse</b></span>
               </label>
-              <p class="ar-hint">PDF, Excel, Word, images or email files. Up to 10 files, 10 MB each.</p>
-              <p class="ar-hint" x-text="addForm.files.length ? (addForm.files.length + ' file(s) attached') : 'No files attached.'"></p>
+              <p class="ar-hint">PDF, Excel, Word, images or email files. <span x-text="editingId ? 'Up to 10 files, 10 MB each.' : 'One file up to 10 MB.'"></span></p>
+              <p class="ar-hint" x-text="addForm.files.join(', ') || 'No files attached.'"></p>
+              <button type="button" class="ar-link" x-show="!editingId && addForm.pendingFiles.length" @click="addForm.files=[]; addForm.pendingFiles=[]">Clear selection</button>
             </div>
-
-              </div>
-            </template>
           </form>
 
           <div class="ar-foot-wrap">
             <div class="ar-foot register-entry-footer">
               <p class="ar-err" role="alert" x-show="addErr" x-text="addErr"></p>
               <button type="button" class="ar-btn" @click="closeAddRecord()">Cancel</button>
-              <button type="submit" form="sales-record-form" class="ar-btn ar-btn-primary register-entry-save" :disabled="saving">Save Record</button>
+              <button type="submit" form="sales-record-form" class="ar-btn ar-btn-primary register-entry-save" :disabled="saving" x-text="vendorMode && !editingId ? 'Add Vendor' : 'Save Record'"></button>
             </div>
             <div class="ar-history" x-show="editingId" x-cloak>
               <button type="button" class="ar-history-toggle" @click="historyOpen=!historyOpen">
@@ -412,8 +473,8 @@
           .ar-service{position:relative;z-index:8}
           .ar-service-btn{width:100%;display:flex;align-items:center;justify-content:space-between;gap:10px;min-height:42px;padding:10px 14px;border:1px solid var(--register-line, #e2e9f2);border-radius:8px;background:var(--register-raised, #f8fafd);cursor:pointer;font:600 14px/1 "Segoe UI",Arial,sans-serif;color:var(--register-text, #354f6c)}
           .ar-service-pill{font:400 12px/1 "Segoe UI",Arial,sans-serif;color:var(--register-muted, #6a7685);background:var(--register-surface, #fff);border:1px solid var(--register-line, #d9e0e8);border-radius:5px;padding:5px 10px;white-space:nowrap}
-          .ar-service-menu{position:absolute;left:0;right:0;top:calc(100% + 4px);z-index:50;background:var(--register-surface, #fff);border:1px solid var(--register-line, #d6dde6);border-radius:8px;box-shadow:0 14px 32px #142c441a;padding:12px}
-          .ar-service-cols{display:grid;grid-template-columns:1fr 1fr;gap:12px 16px;max-height:160px;overflow:auto}
+          .ar-service-menu{margin-top:4px;background:var(--register-surface, #fff);border:1px solid var(--register-line, #d6dde6);border-radius:8px;padding:12px}
+          .ar-service-cols{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:12px 16px;max-height:40vh;overflow:auto}
           .ar-service-cols fieldset{border:0;margin:0;padding:0;min-width:0}
           .ar-service-cols legend{font:650 12px/1.2 "Segoe UI",Arial,sans-serif;color:var(--register-text, #192c40);margin:0 0 6px;padding:0}
           .ar-svc{display:flex;align-items:flex-start;gap:7px;font:400 12px/1.35 "Segoe UI",Arial,sans-serif;color:var(--register-text, #192c40);padding:3px 0;cursor:pointer}
@@ -453,6 +514,7 @@
 <script>
 function salesTeamUi() {
   const EMAIL_RESULT_OPTIONS = [
+    { id: 'Not contacted', name: 'Not Emailed' },
     { id: 'Email sent', name: 'Email Sent' },
     { id: 'Opt-Out', name: 'Opt-Out' },
   ];
@@ -504,8 +566,16 @@ function salesTeamUi() {
     loading: false,
     loadError: '',
     saving: false,
-    filters: { owner: '', result: '', month: '' },
+    filters: { name: '', creator: '', result: '', month: '' },
     serviceGroups: SERVICE_GROUPS,
+    serviceSearch: '',
+    get matchingServices() {
+      const query = this.serviceSearch.trim().toLowerCase();
+      if (!query) return this.serviceGroups;
+      return this.serviceGroups.map(([group, services]) => [
+        group, services.filter(service => (group + ' ' + service).toLowerCase().includes(query))
+      ]).filter(([, services]) => services.length);
+    },
     emailResultOptions: EMAIL_RESULT_OPTIONS,
     resultOpen: false,
     resultErr: '',
@@ -527,20 +597,26 @@ function salesTeamUi() {
     },
 
     init() {
+      this.$watch('servicePickerOpen', open => { if (!open) this.serviceSearch = ''; });
       // Parent spApp exposes `view` on the Alpine scope chain (not $root — that is the DOM node).
-      this.$watch('view', page => { if (page === 'sales_team') this.reload(); });
-      if (this.view === 'sales_team') this.reload();
+      this.$watch('view', page => {
+        this.addOpen = this.detailsOpen = this.resultOpen = false;
+        if (page === 'sales_team' || page === 'vendors') {
+          this.resetFilters();
+          this.reload();
+        }
+      });
+      if (this.view === 'sales_team' || this.vendorMode) this.reload();
     },
 
-    get teamMembers() {
-      const root = this.$root;
-      if (root && Array.isArray(root.assignableAccounts) && root.assignableAccounts.length) {
-        return root.assignableAccounts.map(a => a.name);
-      }
-      return [...new Set(this.rows.map(r => r.owner).filter(Boolean))].sort();
+    get vendorMode() { return this.view === 'vendors'; },
+    get registerRows() {
+      return this.vendorMode
+        ? this.rows.filter(r => r.role === 'Vendor' || r.role === 'Freelancer' || r.alsoVendor)
+        : this.rows;
     },
     get monthOptions() {
-      const set = new Set(this.rows.map(r => r.month).filter(Boolean));
+      const set = new Set(this.registerRows.map(r => r.month).filter(Boolean));
       return [...set].sort().reverse().map(v => {
         const [y, m] = v.split('-');
         const months = ['Jan','Feb','Mar','Apr','May','Jun','Jul','Aug','Sep','Oct','Nov','Dec'];
@@ -566,25 +642,41 @@ function salesTeamUi() {
     get countryOptions() {
       return [...new Set(this.rows.map(r => r.country).filter(Boolean))].sort();
     },
-    isClient(r) { return r.role === 'Client' || !!r.alsoVendor; },
-    isVendor(r) { return r.role === 'Vendor' || !!r.alsoVendor; },
-    isFreelancer(r) { return r.role === 'Freelancer'; },
-    get filteredRows() {
+    // Keep all creator choices available when one creator is selected.
+    get creatorRows() {
       const f = this.filters;
-      return this.rows.filter(r => {
-        if (f.owner && r.owner !== f.owner) return false;
+      const name = f.name.trim().toLowerCase();
+      return this.registerRows.filter(r => {
+        if (name) {
+          const fields = [r.company, r.person];
+          if (this.vendorMode) fields.push(r.email, r.secondaryEmail, r.country, r.website);
+          if (!fields.some(value => (value || '').toLowerCase().includes(name))) return false;
+        }
         if (f.result && r.result !== f.result) return false;
         if (f.month && r.month !== f.month) return false;
         return true;
       });
     },
+    get creatorCounts() {
+      const counts = new Map();
+      for (const row of this.registerRows) {
+        const id = row.creatorId;
+        if (!counts.has(id)) counts.set(id, {id, name: row.foundBy || 'Unknown creator', count: 0});
+      }
+      for (const row of this.creatorRows) counts.get(row.creatorId).count++;
+      return [...counts.values()].sort((a,b) => b.count - a.count || a.name.localeCompare(b.name));
+    },
+    get filteredRows() {
+      const id = this.filters.creator;
+      return id ? this.creatorRows.filter(row => row.creatorId === id) : this.creatorRows;
+    },
     get summary() {
       const list = this.filteredRows;
       return {
         companies: list.length,
-        clients: list.filter(r => this.isClient(r)).length,
-        vendors: list.filter(r => this.isVendor(r)).length,
-        freelancers: list.filter(r => this.isFreelancer(r)).length,
+        clients: this.vendorMode ? 0 : list.filter(r => r.role === 'Client').length,
+        vendors: list.filter(r => r.role === 'Vendor' || (this.vendorMode && r.role === 'Client' && r.alsoVendor)).length,
+        freelancers: list.filter(r => r.role === 'Freelancer').length,
       };
     },
 
@@ -603,12 +695,33 @@ function salesTeamUi() {
       d._http = r.status;
       return d;
     },
+    async verifyVendor(row) {
+      if (!this.vendorMode || !row.canVerify || row.verified || row.verifying) return;
+      row.verifying = true;
+      try {
+        const response = await this.api('verify_vendor', {id:row.id});
+        if (!response.ok || !response.vendor_verified) {
+          this.toast(response.message || 'Could not verify this vendor.', 'error');
+          return;
+        }
+        row.verified = true;
+        const current = this.rows.find(item => item.id === row.id);
+        if (current) current.verified = true;
+      } catch (_) {
+        this.toast('Could not verify this vendor. Please try again.', 'error');
+      } finally {
+        row.verifying = false;
+      }
+    },
     mapListRow(c) {
       const created = String(c.created_at || '').slice(0, 10);
       return {
         id: c.id,
         code: c.code || '',
         company: c.company_name,
+        verified: !!c.vendor_verified,
+        canVerify: !!c.can_verify_vendor,
+        verifying: false,
         country: c.country || '',
         industry: c.industry || '',
         website: c.website || '',
@@ -620,6 +733,7 @@ function salesTeamUi() {
         alsoVendor: !!c.also_vendor,
         owner: c.handled_by_name || c.created_by_name || '',
         foundBy: c.created_by_name || '',
+        creatorId: String(c.created_by_account_id || c.created_by_name || 'unknown'),
         person: c.contact_person || '',
         phone: c.phone || '',
         notes: c.notes || '',
@@ -664,7 +778,7 @@ function salesTeamUi() {
       }
     },
     resetFilters() {
-      this.filters = { owner: '', result: '', month: '' };
+      this.filters = { name: '', creator: '', result: '', month: '' };
     },
     resultLabel(id) { return RESULT_LABELS[id] || id || 'Not Emailed'; },
     resultTone(id) {
@@ -767,10 +881,10 @@ function salesTeamUi() {
       if (row) this.openEditRecord(row);
     },
     blankAddForm() {
-      this._emailSeq = 1;
+      this._emailSeq = this.vendorMode ? 1 : 2;
       return {
-        contactType: 'Client', company: '', country: '', industry: '', website: '', person: '',
-        emails: [{ id: 1, value: '' }, { id: 2, value: '' }], phone: '', services: [], otherServices: '', alsoVendor: false, notes: '',
+        contactType: this.vendorMode ? 'Vendor' : 'Client', company: '', country: '', industry: '', website: '', person: '',
+        emails: Array.from({length: this._emailSeq}, (_, i) => ({id:i+1, value:''})), phone: '', services: [], otherServices: '', alsoVendor: false, notes: '',
         files: [], pendingFiles: [], updates: [],
       };
     },
@@ -840,12 +954,22 @@ function salesTeamUi() {
     },
     onAddFiles(e) {
       const files = Array.from(e.target.files || []);
-      const room = 10 - this.addForm.pendingFiles.length;
+      if (!files.length) return;
+      e.target.value = '';
+      if (!this.editingId && this.vendorMode) {
+        if (files.length !== 1 || files[0].size > 10 * 1024 * 1024) {
+          this.addErr = 'Choose one attachment up to 10 MB.';
+          return;
+        }
+        this.addErr = '';
+        this.addForm.pendingFiles = [];
+        this.addForm.files = [];
+      }
+      const room = 10 - this.addForm.files.length;
       files.slice(0, Math.max(0, room)).forEach(f => {
         this.addForm.pendingFiles.push(f);
         this.addForm.files.push(f.name);
       });
-      e.target.value = '';
     },
     async saveAddRecord() {
       if (this.saving) return;
@@ -870,7 +994,7 @@ function salesTeamUi() {
       }
       const body = {
         company: String(this.addForm.company).trim(),
-        contactType: this.editingId ? this.addForm.contactType : 'Client',
+        contactType: this.editingId || this.vendorMode ? this.addForm.contactType : 'Client',
         country: String(this.addForm.country || '').trim(),
         industry: String(this.addForm.industry || '').trim(),
         website: String(this.addForm.website || '').trim(),
@@ -882,6 +1006,7 @@ function salesTeamUi() {
         alsoVendor: !!this.addForm.alsoVendor,
       };
       const wasEdit = !!this.editingId;
+      if (!wasEdit && this.vendorMode) body.outreach_result = 'Not contacted';
       this.saving = true;
       try {
         const d = wasEdit
@@ -892,12 +1017,11 @@ function salesTeamUi() {
           return;
         }
         const id = d.id || this.editingId;
-        if (this.addForm.pendingFiles.length && id) {
-          await this.uploadPendingFiles(id);
-        }
+        const uploaded = !this.addForm.pendingFiles.length || (id && await this.uploadPendingFiles(id).catch(() => false));
         await this.reload();
         this.closeAddRecord();
-        this.toast(wasEdit ? 'Record updated' : 'Record added');
+        if (uploaded) this.toast(wasEdit ? 'Record updated' : 'Record added');
+        else this.toast('Record saved. Check attachments in Edit Record before retrying the upload.', 'error');
       } catch (_) {
         this.addErr = 'Could not confirm the save. Check the Company Register before retrying.';
       } finally {
@@ -911,7 +1035,7 @@ function salesTeamUi() {
       this.addForm.pendingFiles.forEach(f => fd.append('files[]', f));
       const res = await fetch('api/companies.php', { method: 'POST', headers: spHeaders(false), body: fd });
       const d = await res.json().catch(() => ({ ok: false }));
-      if (!d.ok) this.toast(d.message || 'Record saved, but file upload failed', 'info');
+      return d.ok && !d.errors?.length;
     },
   };
 }

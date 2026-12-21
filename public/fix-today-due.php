@@ -49,6 +49,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && ($_POST['confirm'] ?? '') === '1' &
 ?><!DOCTYPE html>
 <html lang="en">
 <head>
+<?php require SP_ROOT . '/includes/readonly-controls.php'; ?>
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
 <title>Reset Today's Due Dates — Survey Pacific</title>

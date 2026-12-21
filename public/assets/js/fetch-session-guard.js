@@ -10,6 +10,9 @@
   let leaving = false;
   window.fetch = async (...args) => {
     const res = await realFetch(...args);
+    if (res.status === 423 && new URL(res.url, location.href).origin === location.origin) {
+      window.spSetFrozen(true);
+    }
     if (res.status === 401 && !leaving) {
       const url = typeof args[0] === 'string' ? args[0] : (args[0] && args[0].url) || '';
       if (url.includes('api/')) {

@@ -37,4 +37,16 @@ eq(leave_type_allowed('Emergency Leave', '2026-09-21', $now), true,  'Emergency 
 eq(leave_type_allowed('Casual Leave', '2026-09-21', $now), false,    'Casual blocked without 12h');
 eq(leave_type_allowed('Half Day', '2026-09-23', $now), false,        'Half Day no longer offered');
 
+eq(leave_working_days('2026-12-19', '2026-12-21'), 2, 'Saturday through Monday');
+eq(leave_working_days('2026-12-20', '2026-12-20'), 0, 'Sunday alone');
+eq(leave_working_days('2026-12-19', '2026-12-19'), 1, 'Saturday counts');
+eq(leave_working_days('2026-12-20', '2026-12-21'), 1, 'Sunday start');
+eq(leave_working_days('2026-12-19', '2026-12-20'), 1, 'Sunday end');
+eq(leave_working_days('2026-12-26', '2027-01-04'), 8, 'two Sundays across years');
+eq(leave_working_days('2026-12-21', '2026-12-19'), 0, 'reversed dates');
+eq(leave_working_days('2026-02-30', '2026-03-02'), 0, 'invalid date');
+$range = ['start_date'=>'2026-12-19', 'end_date'=>'2026-12-21'];
+eq(leave_counted_days($range + ['days'=>3]), 2.0, 'old calendar total');
+eq(leave_counted_days($range + ['days'=>2]), 2.0, 'no double deduction');
+eq(leave_counted_days($range + ['days'=>0.5]), 0.5, 'preserve half days');
 echo "leave-notice-test: all passed\n";
