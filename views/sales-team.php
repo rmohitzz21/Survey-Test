@@ -47,11 +47,20 @@
             <span x-text="filters.period==='day' ? 'Date' : 'From'"></span><input type="date" x-model="filters.from">
           </label>
           <label class="lead-date" x-show="!vendorMode && filters.period==='custom'">To<input type="date" x-model="filters.to" :min="filters.from"></label>
+          <div class="lead-search-group" :class="{'with-upload': !vendorMode && isAdmin}">
+          <div x-show="!vendorMode && isAdmin" x-cloak style="flex:none">
+            <input type="file" hidden style="display:none" multiple accept=".xlsx,.csv" x-ref="leadFiles"
+                   @change="importLeads($event.target)">
+            <button type="button" style="padding:0 12px;white-space:nowrap" :disabled="importing"
+                    title="Choose Excel (.xlsx) or CSV files with an Email column"
+                    @click="$refs.leadFiles.click()" x-text="importing ? 'Importing…' : 'Upload Excel'">Upload Excel</button>
+          </div>
           <div class="reg-search">
             <svg aria-hidden="true"><use href="#icon-search"/></svg>
             <input type="search" x-model="filters.name"
                    :aria-label="vendorMode ? 'Search vendors by company, contact, email, country or website' : (personalLeads ? 'Search my leads by email or domain' : 'Search company, contact, email or domain')"
                    :placeholder="vendorMode ? 'Search vendors by name, email, country or website…' : (personalLeads ? 'Email or @surveypacific.com' : 'Company, contact, email or @domain…')">
+          </div>
           </div>
           <div class="reg-choice" x-show="!personalLeads">
             <select x-model="filters.creator" aria-label="Created by and record count">
@@ -74,6 +83,7 @@
           <div class="reg-reset"><button type="button" @click="resetFilters()">Reset</button></div>
           <small x-show="!vendorMode && !leadRange" role="alert">Choose a valid date or range.</small>
         </div>
+        <div x-show="!vendorMode && importNotice" x-cloak role="status" style="padding:10px 4px;font-size:13px" x-text="importNotice"></div>
       </div>
 
       <!-- Table wrap (register-scroll Excel look) -->
@@ -137,6 +147,12 @@
         .lead-pages button:enabled:hover{border-color:currentColor}
         /* Exact tokens from Inquiry Register company view */
 
+        .lead-search-group{display:contents}
+        .lead-search-group.with-upload{display:flex;align-items:center;gap:8px;flex:1 1 335px;min-width:0}
+        .lead-search-group.with-upload .reg-search{order:0;flex:1 1 auto}
+        @container (max-width:820px){
+          .lead-search-group.with-upload{order:-1;flex-basis:100%;grid-column:1/-1}
+        }
         .lead-summary,.lead-summary>span,.reg-controls .lead-date{display:flex;align-items:center;gap:8px}
         .lead-summary{flex-wrap:wrap;gap:6px 16px;margin-bottom:10px;color:var(--register-muted,#52667a);font-size:12px}
         .lead-summary>span:first-child{font-size:14px;font-weight:600;color:var(--register-text,#172c43)}
@@ -374,7 +390,7 @@
                 <input type="text" x-model="addForm.company" required maxlength="150" autocomplete="organization">
               </label>
               <label class="ar-field"><span>Website URL<span x-show="!editingId"> *</span></span>
-                <input type="text" inputmode="url" autocomplete="url" :required="!editingId" maxlength="255" x-model="addForm.website" placeholder="company.com">
+                <input :type="!editingId && !vendorMode ? 'url' : 'text'" inputmode="url" autocomplete="url" :required="!editingId" maxlength="255" x-model="addForm.website" :placeholder="vendorMode ? 'company.com' : 'https://company.com'">
               </label>
             </div>
 
@@ -618,6 +634,38 @@ function salesTeamUi() {
     filters: { name: '', creator: '', result: '', month: '', period:'', from:'', to:'', leadMonth:'' },
     leadPage: 1, leadPages: 1, pageSize: 25, leadMatches: 0, leadCreators: [],
     sharedCount: 0, requestId: 0, searchTimer: null, lastLeadQuery: null,
+    importing: false, importNotice: '',
+    async importLeads(input) {
+      const files = Array.from(input.files);
+      input.value = '';
+      if (this.importing || !files.length || this.vendorMode || !this.isAdmin) return;
+      if (files.length > 5 || files.reduce((sum, f) => sum + f.size, 0) > 5242880) {
+        this.importNotice = 'Choose up to 5 files, 5 MB total.';
+        return;
+      }
+      if (!confirm('Import email addresses from ' + files.length + ' file(s)?\n\nUse an Email column on the first sheet. Duplicates and common personal email providers are skipped. New companies use the email domain and are marked “Email sent”. No messages will be sent.')) return;
+      this.importing = true;
+      this.importNotice = 'Checking email addresses against the register…';
+      try {
+        const body = new FormData();
+        body.append('action', 'import_leads');
+        files.forEach(file => body.append('leads[]', file));
+        const response = await fetch('api/companies.php', {method:'POST', headers:spHeaders(false), body});
+        const result = await response.json();
+        if (!result.ok) {
+          this.importNotice = result.message || 'Unable to import the selected files.';
+          return;
+        }
+        const s = result.data;
+        this.importNotice = s.added + ' of ' + s.total + ' emails added · ' + s.companies + ' new companies · ' +
+          s.duplicates + ' duplicates · ' + s.invalid + ' invalid · ' + s.personal + ' personal · ' + s.unmatched + ' unmatched or full';
+        await this.reload(1);
+      } catch {
+        this.importNotice = 'Could not confirm the import. Refresh the register before retrying.';
+      } finally {
+        this.importing = false;
+      }
+    },
     serviceGroups: SERVICE_GROUPS,
     serviceSearch: '',
     get matchingServices() {
@@ -1105,6 +1153,10 @@ function salesTeamUi() {
       }
       if (!this.editingId && !this.addForm.website.trim()) {
         this.addErr = 'Website URL is required.';
+        return;
+      }
+      if (!this.editingId && !this.vendorMode && !this.addForm.website.trim().toLowerCase().startsWith('https://')) {
+        this.addErr = 'Enter a website starting with https://';
         return;
       }
       const emails = this.addForm.emails.map(e => String(e.value || '').trim()).filter(Boolean).slice(0, 4);

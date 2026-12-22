@@ -50,6 +50,20 @@ final class CompanyService
         return new self($pdo, null, null, $root);
     }
 
+    private function importLeads(array $user, array $files): ServiceResult
+    {
+        if (!$this->policy->isAdmin($user)) return ServiceResult::fail('Admin access required.', 403);
+        try {
+            $emails = LeadSpreadsheet::read($files['leads'] ?? []);
+            return ServiceResult::success((new LeadImporter($this->pdo, $this->repo))->save($emails, (int)$user['id']));
+        } catch (\InvalidArgumentException $e) {
+            return ServiceResult::fail($e->getMessage());
+        } catch (Throwable $e) {
+            error_log('Lead import failed: ' . $e->getCode());
+            return ServiceResult::fail('Import failed. Refresh the register and try again.', 500);
+        }
+    }
+
     public static function displayCode(int $id): string
     {
         return 'CO-' . str_pad((string)$id, 6, '0', STR_PAD_LEFT);
@@ -69,6 +83,7 @@ final class CompanyService
                 'industries' => ServiceResult::success($this->repo->industryNames()),
                 'get', 'detail' => $this->detail($user, (int)($body['id'] ?? $_GET['id'] ?? 0)),
                 'create' => $this->create($user, $body),
+                'import_leads' => $this->importLeads($user, $files),
                 'update' => $this->update($user, $body),
                 'verify_vendor' => $this->verifyVendor($user, (int)($body['id'] ?? 0)),
                 'set_outreach', 'outreach' => $this->setOutreach($user, $body),
@@ -137,6 +152,15 @@ final class CompanyService
         return ServiceResult::success($this->presentDetail($row) + ['can_verify_vendor' => $this->policy->canEdit($user, $row)]);
     }
 
+    private function validWebsite(string $website, bool $lead): bool
+    {
+        if ($lead && !preg_match('~^https://~i', $website)) return false;
+        $url = preg_match('~^https?://~i', $website) ? $website : 'https://' . $website;
+        return mb_strlen($website) <= 255 && filter_var($url, FILTER_VALIDATE_URL)
+            && str_contains((string)parse_url($url, PHP_URL_HOST), '.')
+            && parse_url($url, PHP_URL_USER) === null;
+    }
+
     /** @param array<string,mixed> $body */
     public function create(array $user, array $body): ServiceResult
     {
@@ -148,10 +172,9 @@ final class CompanyService
         if ($website === '') {
             return ServiceResult::fail('Website URL is required.', 400);
         }
-        $url = preg_match('~^https?://~i', $website) ? $website : 'https://' . $website;
-        if (mb_strlen($website) > 255 || !filter_var($url, FILTER_VALIDATE_URL)
-            || !str_contains((string)parse_url($url, PHP_URL_HOST), '.') || parse_url($url, PHP_URL_USER) !== null) {
-            return ServiceResult::fail('Enter a valid website URL, such as company.com.', 400);
+        $lead = trim((string)($body['contact_role'] ?? $body['contactType'] ?? 'Client')) === 'Client';
+        if (!$this->validWebsite($website, $lead)) {
+            return ServiceResult::fail('Enter a valid website URL, such as https://company.com.', 400);
         }
         $parsed = $this->parseProfile($body, true);
         if ($parsed instanceof ServiceResult) {
@@ -225,6 +248,14 @@ final class CompanyService
         }
 
         $body['outreach_result'] ??= $body['result'] ?? $existing['outreach_result'];
+        // Allow unrelated edits to legacy records without rewriting their websites.
+        $body['website'] ??= $existing['website'] ?? '';
+        $website = trim((string)$body['website']);
+        if (trim((string)($body['contact_role'] ?? $body['contactType'] ?? 'Client')) === 'Client'
+            && ($website !== trim((string)$existing['website']) || $existing['contact_role'] !== 'Client')
+            && !$this->validWebsite($website, true)) {
+            return ServiceResult::fail('Enter a valid website URL, such as https://company.com.', 400);
+        }
         $parsed = $this->parseProfile($body, false);
         if ($parsed instanceof ServiceResult) {
             return $parsed;

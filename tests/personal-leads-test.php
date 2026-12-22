@@ -76,6 +76,19 @@ $search = function ($q) use ($service, $member) {
     if (!$res->ok) throw new RuntimeException($res->message);
     return $res->data;
 };
+$db->exec("UPDATE companies SET website='https://www.unique-site.test/about' WHERE id=6");
+$db->exec("UPDATE companies SET website='legacy-site.test' WHERE id=7");
+if ($search('unique-site.test')[0]['id'] !== 6
+    || $search('https://www.LEGACY-site.test/contact?q=1')[0]['website'] !== 'legacy-site.test'
+    || $search('www.unique-site.test')[0]['id'] !== 6) {
+    throw new RuntimeException('Website domain lookup failed');
+}
+foreach (['example.com', 'http://example.com', 'https://', 'https://user@example.com'] as $url) {
+    $res = $service->handleAction($member, 'create', ['company'=>'Test', 'website'=>$url, 'contact_role'=>' Client ']);
+    if ($res->ok || $res->http !== 400 || !str_contains($res->message, 'https://')) {
+        throw new RuntimeException('Invalid lead website accepted');
+    }
+}
 if ($search('a') !== [] || count($search('@sample.test')) !== 10
     || $search('Batch 6')[0]['id'] !== 6 || $search('EXTRA@lookup.test')[0]['email'] !== 'extra@lookup.test'
     || $search('other@surveypacific.com')[0]['id'] !== 3 || $search('%%') !== []) {

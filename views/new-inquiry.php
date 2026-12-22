@@ -623,9 +623,9 @@ $registerEditor = static function (string $ref, string $label, string $placehold
                 <button type="button" :disabled="saving" @click="toggleNewCompany()"
                         x-text="addForm.company_id==='new' ? 'Search existing companies' : '+ Add new company'"></button>
               </div>
-              <input id="inquiry-company" x-ref="companySearch" type="search" autocomplete="off" maxlength="150"
+              <input id="inquiry-company" x-ref="companySearch" type="search" autocomplete="off" maxlength="255"
                      x-show="addForm.company_id!=='new'" :disabled="saving" :value="companyQuery"
-                     placeholder="Search by company, email or domain…" role="combobox" aria-autocomplete="list"
+                     placeholder="Enter Domain Name" role="combobox" aria-autocomplete="list"
                      aria-controls="inquiry-company-options" :aria-expanded="companyMatches.length > 0"
                      :aria-activedescendant="companyIndex < 0 ? null : 'company-match-'+companyIndex"
                      @input="searchCompany($event.target.value)" @focus="if (!addForm.company_id) searchCompany(companyQuery)"
@@ -638,7 +638,7 @@ $registerEditor = static function (string $ref, string $label, string $placehold
                 <template x-for="(c,i) in companyMatches" :key="c.id">
                   <div role="option" :id="'company-match-'+i" :aria-selected="companyIndex===i"
                        @mousedown.prevent @click="selectCompany(c)">
-                    <span x-text="c.company_name"></span><small x-text="c.email"></small>
+                    <span x-text="c.company_name"></span><small x-show="c.website" x-text="companyDomain(c.website)"></small>
                   </div>
                 </template>
               </div>
@@ -646,7 +646,7 @@ $registerEditor = static function (string $ref, string $label, string $placehold
             </div>
             <fieldset x-show="addForm.company_id === 'new'" class="ir-add-grid" :disabled="addForm.company_id !== 'new' || saving">
               <label class="ir-add-field"><span>Company name *</span><input type="text" required maxlength="150" x-model="lead.company"></label>
-              <label class="ir-add-field"><span>Website URL *</span><input type="text" required inputmode="url" maxlength="255" x-model="lead.website" placeholder="company.com"></label>
+              <label class="ir-add-field"><span>Website URL *</span><input type="url" required inputmode="url" maxlength="255" x-model="lead.website" placeholder="https://company.com"></label>
               <label class="ir-add-field"><span>Primary email *</span><input required type="email" maxlength="150" x-model="lead.primary"></label>
               <label class="ir-add-field"><span>Secondary email</span><input type="email" maxlength="150" x-model="lead.secondary"></label>
               <button type="button" class="req-save" @click="createLead()" :disabled="saving">Save Lead</button>
@@ -1024,6 +1024,9 @@ function newInquiryUi() {
       this.companyIndex = -1;
       this.companyBusy = false;
       this.companyHint = '';
+    },
+    companyDomain(website) {
+      return String(website || '').replace(/^https?:\/\//i, '').split(/[/?#]/)[0].replace(/^www\./i, '');
     },
     searchCompany(value) {
       this.dismissCompanySearch();
@@ -1888,6 +1891,10 @@ function newInquiryUi() {
       this.leadError = '';
       if (!this.lead.company.trim() || !this.lead.website.trim() || !this.lead.primary.trim()) {
         this.leadError = 'Enter a company name, website URL and primary email.';
+        return;
+      }
+      if (!this.lead.website.trim().toLowerCase().startsWith('https://')) {
+        this.leadError = 'Enter a website starting with https://';
         return;
       }
       this.saving = true;

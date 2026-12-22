@@ -75,22 +75,30 @@ final class CompanyRepository
     public function searchForInquiry(string $query): array
     {
         $query = trim($query);
-        if (mb_strlen($query) < 2 || mb_strlen($query) > 150) return [];
+        if (mb_strlen($query) > 255) return [];
+        // Accept a pasted website even when the register stores just the domain.
+        if (preg_match('~^(?:https?://|www\.|//|@)~i', $query)
+            || preg_match('~^[a-z0-9.-]+\.[a-z]{2,}[:/?#]~i', $query)) {
+            $host = parse_url('https://' . preg_replace('~^(?:https?://|//|@)~i', '', $query), PHP_URL_HOST);
+            $query = preg_replace('/^www\./i', '', (string)$host);
+        }
+        if (mb_strlen($query) < 2) return [];
         $stmt = $this->pdo->prepare(
-            "SELECT c.id, c.company_name,
+            "SELECT c.id, c.company_name, c.website,
                     COALESCE(MAX(CASE WHEN LOWER(e.email)=LOWER(?) THEN e.email END),
                              MIN(CASE WHEN INSTR(LOWER(e.email),LOWER(?))>0 THEN e.email END),
                              MIN(CASE WHEN e.sort_order=0 THEN e.email END)) AS email
              FROM companies c LEFT JOIN company_emails e ON e.company_id=c.id
              WHERE INSTR(LOWER(c.company_name),LOWER(?))>0 OR INSTR(LOWER(c.website),LOWER(?))>0
                 OR INSTR(LOWER(e.email),LOWER(?))>0
-             GROUP BY c.id,c.company_name
+             GROUP BY c.id,c.company_name,c.website
              ORDER BY MAX(CASE WHEN LOWER(e.email)=LOWER(?) THEN 1 ELSE 0 END) DESC,
                       CASE WHEN LOWER(c.company_name)=LOWER(?) THEN 0
+                           WHEN REPLACE(REPLACE(LOWER(c.website),'https://',''),'http://','') IN (LOWER(?),LOWER(?)) THEN 0
                            WHEN INSTR(LOWER(c.company_name),LOWER(?))=1 THEN 1 ELSE 2 END,
                       c.company_name,c.id LIMIT 10"
         );
-        $stmt->execute(array_fill(0, 8, $query));
+        $stmt->execute([...array_fill(0, 8, $query), 'www.' . $query, $query]);
         return $stmt->fetchAll(PDO::FETCH_ASSOC);
     }
 
